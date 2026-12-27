@@ -485,12 +485,26 @@ local submit = tools.adhoc({
   },
   stop = true,
 }, function(a)
+  if a.quality_score < 1 or a.quality_score > 5 then
+    return nil, "quality_score must be between 1 and 5"
+  end
+  if a.decision ~= "drop" then
+    local resp = (a.chosen_response or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    local upper = resp:upper()
+    if #resp < 80 or upper == "PLACEHOLDER" or upper:find("PLACEHOLDER", 1, true) then
+      return nil, "chosen_response must contain the complete Step 4 report, never a placeholder or stub"
+    end
+    local prompt_txt = (a.training_prompt or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if #prompt_txt < 40 then
+      return nil, "training_prompt must be non-empty and self-contained"
+    end
+  end
   var.verdict = a
   return "ok"
 end)
 
 tools.offer(submit)
-models.loop(models.get("strong", { max_tokens = 16384 }))
+models.loop(models.get("strong", { max_tokens = 24576 }))
 if not var.verdict then error("submit_verdict produced no verdict") end
 
 -- Hard mechanical safety check: never emit accept_fix without a passing compiler receipt.
