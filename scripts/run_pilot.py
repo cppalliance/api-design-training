@@ -260,6 +260,16 @@ def main() -> int:
         raise SystemExit(f"Missing manifest.json in {seeds_dir}")
     manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
 
+    prompts_dir = Path(args.prompts).resolve()
+    sandbox_script = (repo_root_self / "scripts" / "sandbox_mcp.py").resolve()
+    runvil_bin = resolve_runvil(args.runvil)
+
+    out_dir = Path(args.out).resolve()
+    raw_dir = out_dir / "raw"
+    journals_dir = out_dir / "journals"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    journals_dir.mkdir(parents=True, exist_ok=True)
+
     manifest_seeds = manifest.get("seeds")
     if isinstance(manifest_seeds, list) and manifest_seeds:
         seed_files = [seeds_dir / f"{row['seed_id']}.json" for row in manifest_seeds]
@@ -281,16 +291,6 @@ def main() -> int:
         source_repo = repo_root_self
     if needs_mcp and not source_repo.is_dir():
         raise SystemExit(f"Source repository not found at {source_repo}. Pass --repo explicitly.")
-
-    prompts_dir = Path(args.prompts).resolve()
-    sandbox_script = (repo_root_self / "scripts" / "sandbox_mcp.py").resolve()
-    runvil_bin = resolve_runvil(args.runvil)
-
-    out_dir = Path(args.out).resolve()
-    raw_dir = out_dir / "raw"
-    journals_dir = out_dir / "journals"
-    raw_dir.mkdir(parents=True, exist_ok=True)
-    journals_dir.mkdir(parents=True, exist_ok=True)
 
     mcp_config = build_mcp_config(
         sandbox_script=sandbox_script,
