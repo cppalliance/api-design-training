@@ -39,11 +39,11 @@ Use only the supplied material; do not read files, search or run tools. Walk thr
 Module: {{args.module_label}} ({{args.language}})
 Lens: {{args.reader_lens}}
 
-### Task brief
+**Task brief**
 
 {{args.task_brief}}
 
-### Public surface (everything you are allowed to see)
+**Public surface (everything you are allowed to see)**
 
 ```{{args.language}}
 {{args.public_surface}}

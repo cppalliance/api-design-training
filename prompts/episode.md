@@ -42,11 +42,11 @@ args:
 You are designing a realistic evaluation brief for a fresh caller who has never seen this module's implementation.
 
 Using ONLY the public surface below, write:
-1. One routine real-world task that exercises the module's main promise.
+1. One routine real-world task for an external CALLER using the existing module (do NOT ask to add a new named function inside this module; ask how a caller completes the job with what is already exported).
 2. One failure, error, invalid-input, or cancellation recovery scenario where the caller must know what already happened, what stays usable, and whether retrying is safe.
 3. One plausible small policy or requirement change that callers might need to handle next.
 
-Do not invent unrelated features or ask for speculative frameworks. Keep the brief concise, concrete, and answerable against this module.
+Do not invent unrelated features, specify arbitrary output formatting nitpicks, or ask for speculative frameworks. Keep the brief concise, concrete, and answerable against this module.
 
 ---
 
@@ -151,23 +151,23 @@ Focus on surprises and gaps that hurt a caller or block a likely change. If the 
 
 Module: `{{var.module_label}}`
 
-### Task brief
+**Task brief**
 
 {{var.task.task_brief}}
 
-### Blind reader predictions (saved unchanged before looking inside)
+**Blind reader predictions (saved unchanged before looking inside)**
 
 ```json
 {{var.predictions_json}}
 ```
 
-### Real callers in this repository
+**Real callers in this repository**
 
 ```{{args.language}}
 {{args.callers_summary}}
 ```
 
-### Private implementation
+**Private implementation**
 
 ```{{args.language}}
 {{args.private_impl}}
@@ -253,7 +253,7 @@ local strategies = {
   },
   {
     id = "over_abstract_contrast",
-    role = "Propose a thorough refactor introducing extra helper types, option structs, or split traits/submodules to cover hypothetical future callers. (Used to compare caller simplicity against minimal designs.)",
+    role = "Propose a compact but over-abstracted refactor introducing 2 to 4 extra helper types, option structs, or traits for hypothetical future callers. Keep code concise so it contrasts caller simplicity against minimal designs without sprawling.",
   },
 }
 
@@ -295,17 +295,17 @@ Instruction: {{item.role}}
 
 Module: `{{var.module_label}}`
 
-### Task brief
+**Task brief**
 
 {{var.task.task_brief}}
 
-### Comparison findings
+**Comparison findings**
 
 ```json
 {{var.comparison_json}}
 ```
 
-### Original file (`{{args.file_path}}`)
+**Original file (`{{args.file_path}}`)**
 
 ```{{args.language}}
 {{args.private_impl}}
@@ -391,7 +391,7 @@ store.write("verified_drafts.json", json.encode(drafts))
 
 You are the final judge evaluating one API design training episode against the caller-first rubric.
 
-### Hard gates (never override)
+**Hard gates (never override)**
 
 1. Never choose a `"fix"` candidate unless its compiler receipt shows `gate_passed: true` (`original_test_failed: true`, `patched_test_passed: true`, and `existing_tests_passed: true`).
 2. If the only reason the original test failed is `original_failure_kind: "compile_error"` (for example, testing a brand-new method name rather than proving a defect against the existing interface), penalize that heavily: prefer `"keep_design"` or return `decision: "drop"` unless the missing API itself is undeniably required by the real caller task and existing callers cannot express it cleanly.
@@ -403,17 +403,17 @@ You are the final judge evaluating one API design training episode against the c
 
 Module: `{{var.module_label}}` ({{args.language}}, license: {{args.license}}, commit: {{args.commit}})
 
-### Task brief
+**Task brief**
 
 {{var.task.task_brief}}
 
-### Comparison summary
+**Comparison summary**
 
 ```json
 {{var.comparison_json}}
 ```
 
-### Candidate drafts and compiler receipts
+**Candidate drafts and compiler receipts**
 
 ```json
 {{var.drafts_summary_json}}
