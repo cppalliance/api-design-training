@@ -83,7 +83,7 @@ local submit = tools.adhoc({
 end)
 
 tools.offer(submit)
-models.loop(models.get("default"))
+models.loop(models.get("default", { max_tokens = 4096 }))
 if not var.task then error("submit_task produced no task brief") end
 log("task brief ready for " .. var.seed_id)
 ```
@@ -96,7 +96,7 @@ You craft concrete, realistic C++20 caller tasks strictly from a header's public
 
 ```lua
 local lenses = prompt.section("Lenses", "list").items
-local results = tasks.fanout(models.get("default"), "RunReader", lenses)
+local results = tasks.fanout(models.get("default", { max_tokens = 8192 }), "RunReader", lenses)
 local predictions = json.array()
 for i, r in ipairs(results) do
   if r.ok and r.text and r.text ~= "" then
@@ -218,7 +218,7 @@ local submit = tools.adhoc({
 end)
 
 tools.offer(submit)
-models.loop(models.get("default"))
+models.loop(models.get("default", { max_tokens = 8192 }))
 if not var.comparison then error("submit_comparison produced no comparison") end
 store.write("comparison.json", json.encode(var.comparison))
 log("comparison done: defect_found=" .. tostring(var.comparison.defect_found) .. ", severity=" .. var.comparison.severity)
@@ -243,7 +243,7 @@ for _, raw in ipairs(items) do
   strategies[#strategies + 1] = { id = id, role = role }
 end
 
-local results = tasks.fanout(models.get("default"), "RunDrafter", strategies)
+local results = tasks.fanout(models.get("default", { max_tokens = 8192 }), "RunDrafter", strategies)
 local drafts = json.array()
 for i, r in ipairs(results) do
   if r.ok and r.text and r.text ~= "" then
@@ -316,7 +316,7 @@ local submit = tools.adhoc({
 end)
 
 tools.offer(submit)
-return models.loop(models.get("default"))
+return models.loop(models.get("default", { max_tokens = 8192 }))
 ```
 
 #### System
