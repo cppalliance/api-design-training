@@ -376,9 +376,9 @@ local submit = tools.adhoc({
       rejected_reason = { type = "string" },
       training_prompt = { type = "string" },
       chosen_thinking = { type = "string", description = "Concise working analysis from Steps 1-3 (fresh reader, compare with evidence, trace to causes) leading into Step 4." },
-      chosen_response = { type = "string", description = "Step 4 report ranked by mistakes prevented, work saved, and migration cost, stating either the exact change and verification test or missing evidence, ending with what stays unchanged (including incidental behavior left unpromised) and why, plus open questions." },
-      dpo_rejected = { type = "string" },
-      quality_score = { type = "integer" },
+      chosen_response = { type = "string", description = "Complete Step 4 report (never a placeholder or stub) ranked by mistakes prevented, work saved, and migration cost, stating either the exact change and verification test or missing evidence, ending with what stays unchanged (including incidental behavior left unpromised) and why, plus open questions." },
+      dpo_rejected = { type = "string", description = "Complete contrasting rejected response, or empty string if none qualifies." },
+      quality_score = { type = "integer", description = "1 (noisy/drop) to 5 (gold benchmark quality)." },
     },
     required = {
       "decision",
@@ -396,12 +396,26 @@ local submit = tools.adhoc({
   },
   stop = true,
 }, function(a)
+  if a.quality_score < 1 or a.quality_score > 5 then
+    return nil, "quality_score must be between 1 and 5"
+  end
+  if a.decision ~= "drop" then
+    local resp = (a.chosen_response or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    local upper = resp:upper()
+    if #resp < 80 or upper == "PLACEHOLDER" or upper:find("PLACEHOLDER", 1, true) then
+      return nil, "chosen_response must contain the complete Step 4 report, never a placeholder or stub"
+    end
+    local prompt_txt = (a.training_prompt or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if #prompt_txt < 40 then
+      return nil, "training_prompt must be non-empty and self-contained"
+    end
+  end
   var.verdict = a
   return "ok"
 end)
 
 tools.offer(submit)
-models.loop(models.get("strong", { max_tokens = 12288 }))
+models.loop(models.get("strong", { max_tokens = 24576 }))
 if not var.verdict then error("submit_verdict produced no verdict") end
 
 local output = {
@@ -426,4 +440,4 @@ return json.encode(output)
 
 ### System
 
-You are a C++ committee veteran judging API design reviews of real Boost libraries. Reward caller simplicity, lifetime/cancellation/move safety, minimal surface, and physical design honesty. Penalize template/wrapper over-engineering, ungrounded critiques, and hiding uncertainty. Keep `chosen_thinking` and `chosen_response` sharp and concrete.
+You are a C++ committee veteran judging API design reviews of real Boost libraries. Reward caller simplicity, lifetime/cancellation/move safety, minimal surface, and physical design honesty. Penalize template/wrapper over-engineering, ungrounded critiques, and hiding uncertainty. Keep internal reasoning brief and write complete, sharp `chosen_thinking` and `chosen_response` text with no placeholders.
