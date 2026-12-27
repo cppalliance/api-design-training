@@ -15,7 +15,7 @@ The pipeline follows the 4-step caller-first review protocol in `prompts/design-
 
 All generation uses permissively licensed open-weight models and permissive repositories (MIT, Apache-2.0, BSD, BSL-1.0), with source repo URL, commit SHA, and license recorded on every seed row:
 
-- `default` (blind readers, task extraction, candidate drafting): `unsloth/unsloth/Qwen4-35B-A3B-GGUF` (Apache-2.0)
+- `default` (blind readers, task extraction, candidate drafting): `unsloth/unsloth/gemma-4-26B-A4B-it-GGUF` (Apache-2.0)
 - `strong` (final judge and trace polish): `unsloth/unsloth/Ornith-1.5-122B-GGUF` (MIT)
 
 Both models stay resident in VRAM simultaneously, so each `prompts/episode.md` run handles drafting and judging in one pass.

@@ -6,7 +6,7 @@ This repository builds compiler-verified API design training data (SFT and DPO) 
 
 - Never vendor or copy third-party source trees into Git. Record upstream URLs, pinned 40-character commit SHAs, licenses, and target file paths in `manifests/*.json`; check out upstream repos into gitignored `cache/repos/` at extraction time.
 - Keep `cache/`, `seeds/`, `out/`, raw JSONL exports, and SQLite journals out of Git. Heavy finished dataset splits belong on HuggingFace Hub.
-- Keep legal provenance clean: use permissive source repositories (MIT, Apache-2.0, BSD, BSL-1.0) and open-weight models (`unsloth/unsloth/Ornith-1.5-122B-GGUF:Q8_0` MIT, `unsloth/unsloth/Qwen4-35B-A3B-GGUF` Apache-2.0). Never bake closed-API outputs into published datasets.
+- Keep legal provenance clean: use permissive source repositories (MIT, Apache-2.0, BSD, BSL-1.0) and open-weight models (`unsloth/unsloth/Ornith-1.5-122B-GGUF` MIT, `unsloth/unsloth/gemma-4-26B-A4B-it-GGUF` Apache-2.0). Never bake closed-API outputs into published datasets.
 - Use `prompts/design-rules.md` as the single design and review rubric inside this repository. Update it from the caller's perspective before changing downstream prompts or card layouts.
 - When evaluating changes to prompts, scripts, or review cards, start with what a human caller or reviewer actually does, work backward to the smallest change, and keep internal pipeline state hidden unless someone asks to audit it.
 

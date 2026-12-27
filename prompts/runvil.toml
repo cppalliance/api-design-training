@@ -5,5 +5,5 @@ enable = ["mcp"]
 servers = ["adt-sandbox"]
 
 [models]
-default = "unsloth/unsloth/Qwen4-35B-A3B-GGUF"
-strong = "unsloth/unsloth/Ornith-1.5-122B-GGUF:Q8_0"
+default = "unsloth/unsloth/gemma-4-26B-A4B-it-GGUF"
+strong = "unsloth/unsloth/Ornith-1.5-122B-GGUF"
