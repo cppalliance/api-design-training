@@ -9,13 +9,16 @@ before running offline (`--network=none`) verification passes.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import difflib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 SUPPORTED_PROTOCOLS = {"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
@@ -54,16 +57,51 @@ def copy_repo_snapshot(src: Path, dst: Path) -> None:
     shutil.copytree(src, dst, ignore=ignore, dirs_exist_ok=True)
 
 
+def target_volume_name(repo_name: str, crate: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", f"{repo_name}-{crate}").strip("-").lower()
+    return f"adt-target-{slug[:50]}"
+
+
+@contextlib.contextmanager
+def volume_lock(volume: str, timeout_s: int = 600):
+    lock_path = Path(tempfile.gettempdir()) / f"adt-lock-{volume}.lock"
+    deadline = time.monotonic() + timeout_s
+    fd: int | None = None
+    while fd is None:
+        try:
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode("ascii"))
+        except FileExistsError:
+            # Reap stale lock if owning process vanished (>15m old fallback)
+            try:
+                age = time.time() - lock_path.stat().st_mtime
+                if age > 900:
+                    lock_path.unlink(missing_ok=True)
+                    continue
+            except OSError:
+                continue
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Timed out waiting for lock {lock_path}")
+            time.sleep(0.25)
+    try:
+        yield
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        lock_path.unlink(missing_ok=True)
+
+
 def run_docker_cargo(
     workdir: Path,
     cargo_args: list[str],
     image: str,
     cache_volume: str,
+    target_volume: str,
     network: str = "none",
     timeout_s: int = 180,
 ) -> tuple[int, str]:
-    target_dir = workdir / ".adt-target"
-    target_dir.mkdir(exist_ok=True)
     cmd = [
         "docker",
         "run",
@@ -72,13 +110,15 @@ def run_docker_cargo(
         "-e",
         "CARGO_HOME=/cargo-cache",
         "-e",
-        "CARGO_TARGET_DIR=/work/.adt-target",
+        "CARGO_TARGET_DIR=/adt-target",
         "-e",
         "CARGO_NET_OFFLINE=true" if network == "none" else "CARGO_NET_OFFLINE=false",
         "-v",
         f"{workdir.as_posix()}:/work",
         "-v",
         f"{cache_volume}:/cargo-cache",
+        "-v",
+        f"{target_volume}:/adt-target",
         "-w",
         "/work",
         image,
@@ -174,7 +214,8 @@ def verify_rust_patch(arguments: dict[str, object]) -> dict[str, object]:
     wrapped_test = wrap_test_module(test_code)
     test_filter = f"adt_verify_tests::{test_name}" if test_name else "adt_verify_tests"
 
-    with tempfile.TemporaryDirectory(prefix="adt-sandbox-") as tmp:
+    tvol = target_volume_name(str(seed.get("repo", repo_root.name)), crate)
+    with volume_lock(tvol, timeout_s=max(timeout_s * 3, 600)), tempfile.TemporaryDirectory(prefix="adt-sandbox-") as tmp:
         work = Path(tmp)
         copy_repo_snapshot(repo_root, work)
         target = work / file_rel
@@ -188,6 +229,7 @@ def verify_rust_patch(arguments: dict[str, object]) -> dict[str, object]:
             ["test", "-p", crate, "--lib", "--", test_filter],
             image=image,
             cache_volume=cache_volume,
+            target_volume=tvol,
             network="none",
             timeout_s=timeout_s,
         )
@@ -202,6 +244,7 @@ def verify_rust_patch(arguments: dict[str, object]) -> dict[str, object]:
             ["test", "-p", crate, "--lib", "--", test_filter],
             image=image,
             cache_volume=cache_volume,
+            target_volume=tvol,
             network="none",
             timeout_s=timeout_s,
         )
@@ -218,6 +261,7 @@ def verify_rust_patch(arguments: dict[str, object]) -> dict[str, object]:
                 ["test", "-p", crate, "--lib"],
                 image=image,
                 cache_volume=cache_volume,
+                target_volume=tvol,
                 network="none",
                 timeout_s=timeout_s,
             )
@@ -366,15 +410,18 @@ def warm_crates(repo_root: Path, crates: list[str], image: str, cache_volume: st
         work = Path(tmp)
         copy_repo_snapshot(repo_root, work)
         for crate in crates:
-            print(f"Warming Cargo cache for crate '{crate}'...", flush=True)
-            rc, out = run_docker_cargo(
-                work,
-                ["test", "-p", crate, "--lib", "--no-run"],
-                image=image,
-                cache_volume=cache_volume,
-                network="bridge",
-                timeout_s=600,
-            )
+            tvol = target_volume_name(repo_root.name, crate)
+            print(f"Warming Cargo cache + target volume '{tvol}' for crate '{crate}'...", flush=True)
+            with volume_lock(tvol):
+                rc, out = run_docker_cargo(
+                    work,
+                    ["test", "-p", crate, "--lib", "--no-run"],
+                    image=image,
+                    cache_volume=cache_volume,
+                    target_volume=tvol,
+                    network="bridge",
+                    timeout_s=600,
+                )
             if rc != 0:
                 print(f"Failed warming {crate} (exit {rc}):\n{truncate(out, 2000)}", file=sys.stderr)
                 return rc

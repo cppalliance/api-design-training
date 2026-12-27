@@ -62,7 +62,7 @@ Call `submit_task` once with the brief.
 var.seed_id = args.seed_id
 var.module_label = args.crate .. "/" .. args.file_path
 
-messages:system("You craft concrete, realistic caller tasks strictly from a module's public declarations and doc comments.")
+messages:system(prompt.section("System"))
 messages:user(prose)
 
 local submit = tools.adhoc({
@@ -91,14 +91,14 @@ if not var.task then error("submit_task produced no task brief") end
 log("task brief ready for " .. var.seed_id)
 ```
 
+### System
+
+You craft concrete, realistic caller tasks strictly from a module's public declarations and doc comments.
+
 ## Blind Readers
 
 ```lua
-local lenses = {
-  "Routine first-time caller trying to finish quickly and safely from docs alone.",
-  "Cautious systems caller checking failure, cancellation, partial state, and retry safety.",
-  "Maintainer adapting an existing caller to the plausible policy change without reading internals.",
-}
+local lenses = prompt.section("Lenses", "list").items
 
 local results = tasks.fanout(models.get("default"), "RunReader", lenses)
 local predictions = json.array()
@@ -119,6 +119,12 @@ var.predictions = predictions
 store.write("predictions.json", json.encode(predictions))
 log("collected " .. tostring(#predictions) .. " blind reader predictions")
 ```
+
+### Lenses
+
+- Routine first-time caller trying to finish quickly and safely from docs alone.
+- Cautious systems caller checking failure, cancellation, partial state, and retry safety.
+- Maintainer adapting an existing caller to the plausible policy change without reading internals.
 
 ### RunReader
 
@@ -178,7 +184,7 @@ Call `submit_comparison` once.
 ```lua
 var.predictions_json = json.encode(var.predictions)
 
-messages:system("You compare blind caller predictions against real implementation and callers. Distinguish real caller harm from cosmetic preferences. Set defect_found=false when the existing design earns being kept.")
+messages:system(prompt.section("System"))
 messages:user(prose)
 
 local submit = tools.adhoc({
@@ -233,29 +239,24 @@ store.write("comparison.json", json.encode(var.comparison))
 log("comparison done: defect_found=" .. tostring(var.comparison.defect_found) .. ", severity=" .. var.comparison.severity)
 ```
 
+### System
+
+You compare blind caller predictions against real implementation and callers. Distinguish real caller harm from cosmetic preferences. Set defect_found=false when the existing design earns being kept. Keep your internal reasoning concise and go straight to concrete evidence.
+
 ## Draft Candidates
 
 ```lua
 var.comparison_json = json.encode(var.comparison)
 
-local strategies = {
-  {
-    id = "minimal_fix",
-    role = "Try existing operations first; if a code change is earned, propose the smallest caller-first fix that keeps needed representation changes free. Write a unit test in adt_verify_tests that reproduces the defect on the ORIGINAL unmodified module (fails via assertion or panic, NOT by referencing a brand-new symbol name) and passes after your fix.",
-  },
-  {
-    id = "minimal_fix_alt",
-    role = "Write an alternative minimal caller-first fix (or tighter boundary validation / contract enforcement inside the module) with a self-contained unit test that fails on the original implementation and passes after your fix. Avoid silent meaning shifts for existing callers.",
-  },
-  {
-    id = "keep_design",
-    role = "Test the strongest case for keeping the current interface unchanged (or clarifying docs alone). Show how a caller accomplishes the task today and explain why adding new surface would cost more than it prevents.",
-  },
-  {
-    id = "over_abstract_contrast",
-    role = "Propose a compact but over-abstracted refactor introducing 2 to 4 extra helper types, option structs, or traits for hypothetical future callers. Keep code concise so it contrasts caller simplicity against minimal designs without sprawling.",
-  },
-}
+local items = prompt.section("Strategies", "list").items
+local strategies = {}
+for _, raw in ipairs(items) do
+  local id, role = raw:match("^`([^`]+)`:%s*(.+)$")
+  if not id or not role then
+    error("invalid strategy bullet (expected `- `id`: role`): " .. tostring(raw))
+  end
+  strategies[#strategies + 1] = { id = id, role = role }
+end
 
 local results = tasks.fanout(models.get("default"), "RunDrafter", strategies)
 local drafts = json.array()
@@ -285,6 +286,13 @@ var.drafts = drafts
 store.write("drafts.json", json.encode(drafts))
 log("drafted " .. tostring(#drafts) .. " candidates")
 ```
+
+### Strategies
+
+- `minimal_fix`: Try existing operations first; if a code change is earned, propose the smallest caller-first fix that keeps needed representation changes free. Write a unit test in `adt_verify_tests` that reproduces the defect on the ORIGINAL unmodified module (fails via assertion or panic, NOT by referencing a brand-new symbol name) and passes after your fix.
+- `minimal_fix_alt`: Write an alternative minimal caller-first fix (or tighter boundary validation / contract enforcement inside the module) with a self-contained unit test that fails on the original implementation and passes after your fix. Avoid silent meaning shifts for existing callers.
+- `keep_design`: Test the strongest case for keeping the current interface unchanged (or clarifying docs alone). Show how a caller accomplishes the task today and explain why adding new surface would cost more than it prevents.
+- `over_abstract_contrast`: Propose a compact but over-abstracted refactor introducing 2 to 4 extra helper types, option structs, or traits for hypothetical future callers. Keep code concise so it contrasts caller simplicity against minimal designs without sprawling.
 
 ### RunDrafter
 
@@ -320,7 +328,7 @@ Rules for `modified_content` and `test_code` when `kind` is `"fix"`:
 Call `submit_draft` once.
 
 ```lua
-messages:system("You draft software design review analyses and minimal, compilable patches grounded strictly in caller outcomes.")
+messages:system(prompt.section("System"))
 messages:user(prose)
 
 local submit = tools.adhoc({
@@ -348,6 +356,10 @@ end)
 tools.offer(submit)
 return models.loop(models.get("default"))
 ```
+
+#### System
+
+You draft software design review analyses and minimal, compilable patches grounded strictly in caller outcomes. Keep reasoning tight and concise (under 400 words for `thinking` and under 400 words for `response`); put effort into making `modified_content` and `test_code` compile and behave accurately.
 
 ## Verify In Sandbox
 
@@ -437,7 +449,7 @@ for i = 1, #var.verified_drafts do
 end
 var.drafts_summary_json = json.encode(summary)
 
-messages:system("You are a principal library author judging API design review episodes. Reward caller simplicity, verified behavioral defects, minimal fixes, and calibrated restraint. Penalize over-engineering, lint noise, and unverified claims.")
+messages:system(prompt.section("System"))
 messages:user(prose)
 
 local submit = tools.adhoc({
@@ -478,7 +490,7 @@ local submit = tools.adhoc({
 end)
 
 tools.offer(submit)
-models.loop(models.get("strong"))
+models.loop(models.get("strong", { max_tokens = 16384 }))
 if not var.verdict then error("submit_verdict produced no verdict") end
 
 -- Hard mechanical safety check: never emit accept_fix without a passing compiler receipt.
@@ -511,3 +523,7 @@ local output = {
 
 return json.encode(output)
 ```
+
+### System
+
+You are a principal library author judging API design review episodes. Reward caller simplicity, verified behavioral defects, minimal fixes, and calibrated restraint. Penalize over-engineering, lint noise, and unverified claims. Keep internal reasoning brief and decisive: trust the compiler receipts, do not re-derive every draft from scratch, and keep `chosen_thinking` and `chosen_response` crisp and sharp (no bloated repetition).

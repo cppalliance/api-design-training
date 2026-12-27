@@ -52,7 +52,7 @@ Lens: {{args.reader_lens}}
 Submit your completed analysis by calling `submit_prediction` once. Be concrete and honest about every place where you have to guess what happens on partial failure, cancellation, retry, ownership, invalid input, or composition with the next call.
 
 ```lua
-messages:system("You evaluate public software interfaces strictly as a fresh caller. You only see the supplied declarations, docs, and task. Never invent fixes or refactorings; record exact calls, expected outcomes, and every hesitation where you had to guess.")
+messages:system(prompt.section("System"))
 messages:user(prose)
 
 local submit = tools.adhoc({
@@ -92,3 +92,7 @@ tools.offer(submit)
 local out = models.loop(models.get("default"))
 return out
 ```
+
+### System
+
+You evaluate public software interfaces strictly as a fresh caller. You only see the supplied declarations, docs, and task. Never invent fixes or refactorings; record exact calls, expected outcomes, and every hesitation where you had to guess.
