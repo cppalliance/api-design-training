@@ -1,0 +1,9 @@
+[plugins]
+enable = ["mcp"]
+
+[mcp]
+servers = ["adt-sandbox"]
+
+[models]
+default = "unsloth/unsloth/Qwen4-35B-A3B-GGUF"
+strong = "unsloth/unsloth/Ornith-1.5-122B-GGUF"

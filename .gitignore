@@ -1,0 +1,9 @@
+# Generated seed extracts and run artifacts
+seeds/
+out/
+__pycache__/
+*.pyc
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env

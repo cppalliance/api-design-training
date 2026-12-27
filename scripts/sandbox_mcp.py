@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+"""Minimal stdio MCP server that verifies Rust patches inside an offline Docker sandbox.
+
+Exposes one MCP tool: `verify_rust_patch`.
+Also supports `--warm-crate <name>` to populate the Docker Cargo cache once with network access
+before running offline (`--network=none`) verification passes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SUPPORTED_PROTOCOLS = {"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
+IGNORE_COPY_DIRS = {".git", "target", "node_modules", "__pycache__", ".vibelight"}
+IGNORE_COPY_FILES = {"rust-toolchain", "rust-toolchain.toml"}
+
+
+def env_path(name: str, default: str = "") -> Path | None:
+    val = os.environ.get(name, default).strip()
+    return Path(val).resolve() if val else None
+
+
+def truncate(text: str, limit: int = 3500) -> str:
+    if len(text) <= limit:
+        return text
+    head = limit // 2
+    tail = limit - head
+    return f"{text[:head]}\n... [truncated {len(text) - limit} chars] ...\n{text[-tail:]}"
+
+
+def count_lines_changed(old: str, new: str) -> int:
+    diff = difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm="")
+    changed = 0
+    for line in diff:
+        if line.startswith(("+++", "---", "@@")):
+            continue
+        if line.startswith(("+", "-")):
+            changed += 1
+    return changed
+
+
+def copy_repo_snapshot(src: Path, dst: Path) -> None:
+    def ignore(_dir: str, names: list[str]) -> set[str]:
+        return {n for n in names if n in IGNORE_COPY_DIRS or n in IGNORE_COPY_FILES}
+
+    shutil.copytree(src, dst, ignore=ignore, dirs_exist_ok=True)
+
+
+def run_docker_cargo(
+    workdir: Path,
+    cargo_args: list[str],
+    image: str,
+    cache_volume: str,
+    network: str = "none",
+    timeout_s: int = 180,
+) -> tuple[int, str]:
+    target_dir = workdir / ".adt-target"
+    target_dir.mkdir(exist_ok=True)
+    cmd = [
+        "docker",
+        "run",
+        "--rm",
+        f"--network={network}",
+        "-e",
+        "CARGO_HOME=/cargo-cache",
+        "-e",
+        "CARGO_TARGET_DIR=/work/.adt-target",
+        "-e",
+        "CARGO_NET_OFFLINE=true" if network == "none" else "CARGO_NET_OFFLINE=false",
+        "-v",
+        f"{workdir.as_posix()}:/work",
+        "-v",
+        f"{cache_volume}:/cargo-cache",
+        "-w",
+        "/work",
+        image,
+        "cargo",
+        *cargo_args,
+    ]
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            errors="replace",
+        )
+        combined = (proc.stdout + "\n" + proc.stderr).strip()
+        return proc.returncode, combined
+    except subprocess.TimeoutExpired as exc:
+        out = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+        err = (exc.stderr or "") if isinstance(exc.stderr, str) else ""
+        return 124, f"TIMEOUT after {timeout_s}s\n{out}\n{err}".strip()
+
+
+def classify_original_failure(rc: int, output: str) -> str:
+    if rc == 0:
+        return "passed"
+    if rc == 124:
+        return "timeout"
+    # Test harness prints "running N tests" before executing any test.
+    ran_tests = "running " in output and " test" in output
+    if not ran_tests and ("error[" in output or "error: could not compile" in output or "\nerror:" in output or output.startswith("error:")):
+        return "compile_error"
+    if "assertion" in output.lower() or "assert_eq" in output.lower():
+        return "assertion"
+    if "panicked at" in output or "FAILED" in output:
+        return "panic"
+    return "compile_error" if "error[" in output else "other_failure"
+
+
+def wrap_test_module(test_code: str) -> str:
+    stripped = test_code.strip()
+    if not stripped:
+        return ""
+    if "mod adt_verify_tests" in stripped:
+        return "\n\n" + stripped + "\n"
+    return (
+        "\n\n#[cfg(test)]\n"
+        "#[allow(clippy::all, clippy::pedantic, clippy::unwrap_used, clippy::expect_used, missing_docs)]\n"
+        "mod adt_verify_tests {\n"
+        "    use super::*;\n\n"
+        + "\n".join("    " + ln if ln else "" for ln in stripped.splitlines())
+        + "\n}\n"
+    )
+
+
+def verify_rust_patch(arguments: dict[str, object]) -> dict[str, object]:
+    seeds_dir = env_path("ADT_SEEDS_DIR")
+    repo_root = env_path("ADT_REPO_ROOT")
+    image = os.environ.get("ADT_DOCKER_IMAGE", "adt-rust-sandbox:latest")
+    cache_volume = os.environ.get("ADT_CARGO_CACHE_VOLUME", "adt-cargo-cache")
+    timeout_s = int(os.environ.get("ADT_DOCKER_TIMEOUT", "180"))
+
+    if seeds_dir is None or repo_root is None:
+        return {
+            "ok": False,
+            "gate_passed": False,
+            "gate_reason": "missing_env_ADT_SEEDS_DIR_or_ADT_REPO_ROOT",
+        }
+
+    seed_id = str(arguments.get("seed_id", "")).strip()
+    modified_content = str(arguments.get("modified_content", ""))
+    test_code = str(arguments.get("test_code", ""))
+    test_name = str(arguments.get("test_name", "")).strip()
+
+    if not seed_id or "/" in seed_id or "\\" in seed_id or ".." in seed_id:
+        return {"ok": False, "gate_passed": False, "gate_reason": "invalid_seed_id"}
+    if not modified_content.strip():
+        return {"ok": False, "gate_passed": False, "gate_reason": "empty_modified_content"}
+    if not test_code.strip():
+        return {"ok": False, "gate_passed": False, "gate_reason": "empty_test_code"}
+
+    seed_file = (seeds_dir / f"{seed_id}.json").resolve()
+    if not seed_file.is_file() or seeds_dir not in seed_file.parents:
+        return {"ok": False, "gate_passed": False, "gate_reason": "seed_not_found"}
+
+    seed = json.loads(seed_file.read_text(encoding="utf-8"))
+    crate = str(seed["crate"])
+    file_rel = Path(str(seed["file_path"]))
+    if file_rel.is_absolute() or ".." in file_rel.parts:
+        return {"ok": False, "gate_passed": False, "gate_reason": "unsafe_file_path"}
+
+    original_source = str(seed["private_impl"])
+    lines_changed = count_lines_changed(original_source, modified_content)
+    wrapped_test = wrap_test_module(test_code)
+    test_filter = f"adt_verify_tests::{test_name}" if test_name else "adt_verify_tests"
+
+    with tempfile.TemporaryDirectory(prefix="adt-sandbox-") as tmp:
+        work = Path(tmp)
+        copy_repo_snapshot(repo_root, work)
+        target = work / file_rel
+        if not target.is_file():
+            return {"ok": False, "gate_passed": False, "gate_reason": "target_file_missing_in_repo"}
+
+        # Gate 1: run verification test against ORIGINAL unmodified module
+        target.write_text(original_source + wrapped_test, encoding="utf-8")
+        orig_rc, orig_out = run_docker_cargo(
+            work,
+            ["test", "-p", crate, "--lib", "--", test_filter],
+            image=image,
+            cache_volume=cache_volume,
+            network="none",
+            timeout_s=timeout_s,
+        )
+        orig_failure_kind = classify_original_failure(orig_rc, orig_out)
+        orig_failed = orig_rc != 0
+        orig_compiled = orig_failure_kind != "compile_error"
+
+        # Gate 2: run verification test against PATCHED module
+        target.write_text(modified_content + wrapped_test, encoding="utf-8")
+        patch_rc, patch_out = run_docker_cargo(
+            work,
+            ["test", "-p", crate, "--lib", "--", test_filter],
+            image=image,
+            cache_volume=cache_volume,
+            network="none",
+            timeout_s=timeout_s,
+        )
+        patch_passed = patch_rc == 0
+        patch_compiled = patch_passed or ("running " in patch_out and " test" in patch_out)
+
+        # Gate 3: run existing crate tests without the injected module
+        existing_passed = False
+        reg_out = "(skipped because patched verification test did not pass)"
+        if patch_passed:
+            target.write_text(modified_content, encoding="utf-8")
+            reg_rc, reg_out = run_docker_cargo(
+                work,
+                ["test", "-p", crate, "--lib"],
+                image=image,
+                cache_volume=cache_volume,
+                network="none",
+                timeout_s=timeout_s,
+            )
+            existing_passed = reg_rc == 0
+
+    if not orig_failed:
+        gate_reason = "original_test_already_passed"
+    elif not patch_passed:
+        gate_reason = "patched_compile_or_test_failed"
+    elif not existing_passed:
+        gate_reason = "existing_tests_regressed"
+    elif orig_failure_kind == "compile_error":
+        gate_reason = "original_compile_error_only"
+    elif orig_failure_kind in ("assertion", "panic"):
+        gate_reason = "fail_before_pass_after_no_regression"
+    else:
+        gate_reason = f"original_failure_{orig_failure_kind}"
+
+    gate_passed = (
+        orig_failed
+        and patch_passed
+        and existing_passed
+        and orig_failure_kind in ("assertion", "panic")
+    )
+
+    return {
+        "ok": True,
+        "gate_passed": gate_passed,
+        "gate_reason": gate_reason,
+        "original_compiled": orig_compiled,
+        "original_test_failed": orig_failed,
+        "original_failure_kind": orig_failure_kind,
+        "patched_compiled": patch_compiled,
+        "patched_test_passed": patch_passed,
+        "existing_tests_passed": existing_passed,
+        "lines_changed": lines_changed,
+        "original_excerpt": truncate(orig_out),
+        "patched_excerpt": truncate(patch_out),
+        "regression_excerpt": truncate(reg_out),
+    }
+
+
+def send_json(obj: dict[str, object]) -> None:
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+
+def handle_request(req: dict[str, object]) -> None:
+    req_id = req.get("id")
+    method = str(req.get("method", ""))
+    params = req.get("params") or {}
+
+    # Notifications have no id and expect no reply.
+    if req_id is None:
+        return
+
+    if method == "initialize":
+        client_proto = str(params.get("protocolVersion", "2024-11-05")) if isinstance(params, dict) else "2024-11-05"
+        proto = client_proto if client_proto in SUPPORTED_PROTOCOLS else "2024-11-05"
+        send_json(
+            {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "protocolVersion": proto,
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "adt-sandbox", "version": "0.1.0"},
+                },
+            }
+        )
+        return
+
+    if method == "ping":
+        send_json({"jsonrpc": "2.0", "id": req_id, "result": {}})
+        return
+
+    if method == "tools/list":
+        send_json(
+            {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "tools": [
+                        {
+                            "name": "verify_rust_patch",
+                            "description": (
+                                "Verify a candidate Rust module patch inside an offline Docker container. "
+                                "Runs the verification test on the unmodified file (fail-before), "
+                                "then on the patched file (pass-after), then runs the crate's existing library tests."
+                            ),
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "seed_id": {"type": "string"},
+                                    "modified_content": {"type": "string"},
+                                    "test_code": {"type": "string"},
+                                    "test_name": {"type": "string"},
+                                },
+                                "required": ["seed_id", "modified_content", "test_code"],
+                                "additionalProperties": False,
+                            },
+                        }
+                    ]
+                },
+            }
+        )
+        return
+
+    if method == "tools/call":
+        name = params.get("name") if isinstance(params, dict) else None
+        arguments = params.get("arguments") if isinstance(params, dict) else {}
+        if name != "verify_rust_patch" or not isinstance(arguments, dict):
+            send_json(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {"code": -32602, "message": f"Unknown tool: {name}"},
+                }
+            )
+            return
+        result = verify_rust_patch(arguments)
+        send_json(
+            {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "content": [{"type": "text", "text": json.dumps(result)}],
+                    "isError": not bool(result.get("ok", False)),
+                },
+            }
+        )
+        return
+
+    # Method not found (causes modern MCP clients probing server/discover to fall back to initialize).
+    send_json(
+        {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "error": {"code": -32601, "message": f"Method not found: {method}"},
+        }
+    )
+
+
+def warm_crates(repo_root: Path, crates: list[str], image: str, cache_volume: str) -> int:
+    with tempfile.TemporaryDirectory(prefix="adt-warm-") as tmp:
+        work = Path(tmp)
+        copy_repo_snapshot(repo_root, work)
+        for crate in crates:
+            print(f"Warming Cargo cache for crate '{crate}'...", flush=True)
+            rc, out = run_docker_cargo(
+                work,
+                ["test", "-p", crate, "--lib", "--no-run"],
+                image=image,
+                cache_volume=cache_volume,
+                network="bridge",
+                timeout_s=600,
+            )
+            if rc != 0:
+                print(f"Failed warming {crate} (exit {rc}):\n{truncate(out, 2000)}", file=sys.stderr)
+                return rc
+            print(f"Warmed {crate} cleanly.")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="adt-sandbox stdio MCP server.")
+    parser.add_argument("--warm-crate", action="append", default=[], help="Pre-fetch dependencies for crate into Docker cache volume.")
+    parser.add_argument("--repo", default="", help="Repo root for --warm-crate.")
+    parser.add_argument("--image", default=os.environ.get("ADT_DOCKER_IMAGE", "adt-rust-sandbox:latest"))
+    parser.add_argument("--cache-volume", default=os.environ.get("ADT_CARGO_CACHE_VOLUME", "adt-cargo-cache"))
+    args = parser.parse_args()
+
+    if args.warm_crate:
+        repo = Path(args.repo).resolve() if args.repo else env_path("ADT_REPO_ROOT")
+        if repo is None or not repo.is_dir():
+            raise SystemExit("--repo or ADT_REPO_ROOT required for --warm-crate")
+        return warm_crates(repo, args.warm_crate, args.image, args.cache_volume)
+
+    for line in sys.stdin:
+        text = line.strip()
+        if not text:
+            continue
+        try:
+            req = json.loads(text)
+        except json.JSONDecodeError as exc:
+            send_json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}})
+            continue
+        if isinstance(req, dict):
+            handle_request(req)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
