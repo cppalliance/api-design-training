@@ -118,9 +118,9 @@ def render_review_card(episode: dict[str, object], seed: dict[str, object]) -> s
         "",
         "| Part | Description |",
         "|---|---|",
-        f"| Routine | {_table_cell(task.get('routine_task', ''), 400)} |",
-        f"| Failure | {_table_cell(task.get('failure_scenario', ''), 400)} |",
-        f"| Change | {_table_cell(task.get('policy_change', ''), 400)} |",
+        f"| Routine | {_table_cell(task.get('routine_task', ''), 0)} |",
+        f"| Failure | {_table_cell(task.get('failure_scenario', ''), 0)} |",
+        f"| Change | {_table_cell(task.get('policy_change', ''), 0)} |",
         "",
         "## Key Findings",
         "",
@@ -135,8 +135,8 @@ def render_review_card(episode: dict[str, object], seed: dict[str, object]) -> s
         for s in surprises:
             lines.append(
                 f"| `{s.get('kind', '')}` | `{s.get('defect_axis', '')}` "
-                f"| `{_table_cell(s.get('source_location', ''), 60)}` "
-                f"| {_table_cell(s.get('caller_consequence', ''), 200)} |"
+                f"| `{_table_cell(s.get('source_location', ''), 0)}` "
+                f"| {_table_cell(s.get('caller_consequence', ''), 0)} |"
             )
     else:
         lines.append("No consequential surprises recorded.")
