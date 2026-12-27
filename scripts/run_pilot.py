@@ -302,10 +302,9 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="adt-mcp-cfg-") as tmp:
         env = os.environ.copy()
-        if needs_mcp:
-            cfg_path = Path(tmp) / "mcp.json"
-            cfg_path.write_text(json.dumps(mcp_config, indent=2), encoding="utf-8")
-            env["RUNVIL_MCP_CONFIG"] = str(cfg_path)
+        cfg_path = Path(tmp) / "mcp.json"
+        cfg_path.write_text(json.dumps(mcp_config, indent=2), encoding="utf-8")
+        env["RUNVIL_MCP_CONFIG"] = str(cfg_path)
 
         print_lock = threading.Lock()
         errors = 0
