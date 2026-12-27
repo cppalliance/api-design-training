@@ -1,0 +1,78 @@
+{
+  "name": "cpp-pilot-01",
+  "language": "cpp",
+  "repos": {
+    "cobalt": {
+      "url": "https://github.com/boostorg/cobalt",
+      "commit": "028b8605b5ac6e32ad342ac0b9ec0839924f91eb",
+      "license": "BSL-1.0"
+    },
+    "process": {
+      "url": "https://github.com/boostorg/process",
+      "commit": "29392daf4901129109b04e3821ebdd2b89849c17",
+      "license": "BSL-1.0"
+    }
+  },
+  "seeds": [
+    {
+      "seed_id": "boost-cobalt-channel",
+      "repo": "cobalt",
+      "header": "include/boost/cobalt/channel.hpp",
+      "companions": ["src/channel.cpp"]
+    },
+    {
+      "seed_id": "boost-cobalt-promise",
+      "repo": "cobalt",
+      "header": "include/boost/cobalt/promise.hpp",
+      "companions": ["include/boost/cobalt/detail/promise.hpp"]
+    },
+    {
+      "seed_id": "boost-cobalt-task",
+      "repo": "cobalt",
+      "header": "include/boost/cobalt/task.hpp",
+      "companions": ["include/boost/cobalt/detail/task.hpp"]
+    },
+    {
+      "seed_id": "boost-cobalt-race",
+      "repo": "cobalt",
+      "header": "include/boost/cobalt/race.hpp",
+      "companions": ["include/boost/cobalt/detail/race.hpp"]
+    },
+    {
+      "seed_id": "boost-cobalt-with",
+      "repo": "cobalt",
+      "header": "include/boost/cobalt/with.hpp",
+      "companions": ["include/boost/cobalt/detail/with.hpp"]
+    },
+    {
+      "seed_id": "boost-process-process",
+      "repo": "process",
+      "header": "include/boost/process/v2/process.hpp",
+      "companions": []
+    },
+    {
+      "seed_id": "boost-process-popen",
+      "repo": "process",
+      "header": "include/boost/process/v2/popen.hpp",
+      "companions": []
+    },
+    {
+      "seed_id": "boost-process-stdio",
+      "repo": "process",
+      "header": "include/boost/process/v2/stdio.hpp",
+      "companions": []
+    },
+    {
+      "seed_id": "boost-process-process-handle",
+      "repo": "process",
+      "header": "include/boost/process/v2/process_handle.hpp",
+      "companions": ["include/boost/process/v2/detail/process_handle_fd.hpp"]
+    },
+    {
+      "seed_id": "boost-process-execute",
+      "repo": "process",
+      "header": "include/boost/process/v2/execute.hpp",
+      "companions": []
+    }
+  ]
+}

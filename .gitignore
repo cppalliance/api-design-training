@@ -1,4 +1,5 @@
-# Generated seed extracts and run artifacts
+# Generated seed extracts, cached upstream repos, and run artifacts
+cache/
 seeds/
 out/
 __pycache__/

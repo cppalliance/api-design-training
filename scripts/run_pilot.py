@@ -168,7 +168,7 @@ def render_review_card(episode: dict[str, object], seed: dict[str, object]) -> s
         "",
         "## Public surface shown to blind readers",
         "",
-        "```rust",
+        f"```{episode.get('language', 'rust')}",
         str(seed.get("public_surface", "")).rstrip(),
         "```",
         "",
@@ -243,6 +243,7 @@ def main() -> int:
     parser.add_argument("--repo", default="", help="Source repository root (defaults to sibling ../<repo>).")
     parser.add_argument("--out", required=True, help="Output directory for JSONL, raw episodes, journals, and review cards.")
     parser.add_argument("--prompts", default="prompts", help="Runvil workspace directory.")
+    parser.add_argument("--prompt-name", default="episode.md", help="Prompt filename inside workspace (e.g. episode.md or cpp-review.md).")
     parser.add_argument("--runvil", default="", help="Explicit path to runvil executable.")
     parser.add_argument("--docker-image", default="adt-rust-sandbox:latest")
     parser.add_argument("--cache-volume", default="adt-cargo-cache")
@@ -259,11 +260,26 @@ def main() -> int:
         raise SystemExit(f"Missing manifest.json in {seeds_dir}")
     manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
 
+    manifest_seeds = manifest.get("seeds")
+    if isinstance(manifest_seeds, list) and manifest_seeds:
+        seed_files = [seeds_dir / f"{row['seed_id']}.json" for row in manifest_seeds]
+        missing = [p for p in seed_files if not p.is_file()]
+        if missing:
+            raise SystemExit(f"Manifest lists missing seed files: {[p.name for p in missing]}")
+    else:
+        seed_files = sorted(p for p in seeds_dir.glob("*.json") if p.name != "manifest.json")
+    pending = [p for p in seed_files if args.force or not (raw_dir / p.name).is_file()]
+    if args.limit > 0:
+        pending = pending[: args.limit]
+
+    needs_mcp = args.prompt_name == "episode.md"
     if args.repo:
         source_repo = Path(args.repo).resolve()
-    else:
+    elif "repo" in manifest:
         source_repo = (repo_root_self.parent / str(manifest["repo"])).resolve()
-    if not source_repo.is_dir():
+    else:
+        source_repo = repo_root_self
+    if needs_mcp and not source_repo.is_dir():
         raise SystemExit(f"Source repository not found at {source_repo}. Pass --repo explicitly.")
 
     prompts_dir = Path(args.prompts).resolve()
@@ -276,11 +292,6 @@ def main() -> int:
     raw_dir.mkdir(parents=True, exist_ok=True)
     journals_dir.mkdir(parents=True, exist_ok=True)
 
-    seed_files = sorted(p for p in seeds_dir.glob("*.json") if p.name != "manifest.json")
-    pending = [p for p in seed_files if args.force or not (raw_dir / p.name).is_file()]
-    if args.limit > 0:
-        pending = pending[: args.limit]
-
     mcp_config = build_mcp_config(
         sandbox_script=sandbox_script,
         seeds_dir=seeds_dir,
@@ -290,10 +301,11 @@ def main() -> int:
     )
 
     with tempfile.TemporaryDirectory(prefix="adt-mcp-cfg-") as tmp:
-        cfg_path = Path(tmp) / "mcp.json"
-        cfg_path.write_text(json.dumps(mcp_config, indent=2), encoding="utf-8")
         env = os.environ.copy()
-        env["RUNVIL_MCP_CONFIG"] = str(cfg_path)
+        if needs_mcp:
+            cfg_path = Path(tmp) / "mcp.json"
+            cfg_path.write_text(json.dumps(mcp_config, indent=2), encoding="utf-8")
+            env["RUNVIL_MCP_CONFIG"] = str(cfg_path)
 
         print_lock = threading.Lock()
         errors = 0
@@ -311,7 +323,7 @@ def main() -> int:
                 "run",
                 "--workspace",
                 str(prompts_dir),
-                "episode.md",
+                args.prompt_name,
                 "--input-file",
                 str(seed_file),
                 "--output",
