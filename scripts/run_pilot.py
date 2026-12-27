@@ -71,6 +71,18 @@ def build_mcp_config(
     }
 
 
+def _clean_text(text: object, max_chars: int = 0) -> str:
+    s = str(text or "").strip()
+    if max_chars > 0 and len(s) > max_chars:
+        return s[:max_chars].rstrip() + "..."
+    return s
+
+
+def _table_cell(text: object, max_chars: int = 180) -> str:
+    s = " ".join(_clean_text(text, max_chars).split())
+    return s.replace("|", "\\|")
+
+
 def render_review_card(episode: dict[str, object], seed: dict[str, object]) -> str:
     verdict = episode.get("verdict") or {}
     comparison = episode.get("comparison") or {}
@@ -82,95 +94,123 @@ def render_review_card(episode: dict[str, object], seed: dict[str, object]) -> s
     quality = verdict.get("quality_score", "?")
     chosen_id = verdict.get("chosen_strategy_id", "")
     rejected_id = verdict.get("rejected_strategy_id", "")
+    lang = str(episode.get("language", "rust"))
 
     lines: list[str] = [
-        f"# Review card: `{episode.get('seed_id')}`",
+        f"# `{episode.get('seed_id')}`",
         "",
-        "## Human grading",
+        "| Field | Value |",
+        "|---|---|",
+        f"| Decision | **{decision}** (quality {quality}) |",
+        f"| Winner vs. Rejected | `{chosen_id}` vs. `{rejected_id}` |",
+        f"| Source | `{episode.get('crate')}` / `{episode.get('file_path')}` (`{episode.get('license')}`, `{str(episode.get('commit', ''))[:10]}`) |",
+        f"| Defect found | `{comparison.get('defect_found')}` (severity: `{comparison.get('severity')}`) |",
         "",
-        "- [ ] Accept (matches caller-first design taste)",
-        "- [ ] Reject (lint noise or needless abstraction)",
-        "- [ ] Reject (weak or fake verification test)",
-        "- [ ] Reject (wrong contract or silent behavior shift)",
-        "- Notes:",
+        "## Grade",
         "",
-        "## Metadata",
+        "- [ ] **Accept** — right call, clean contrast, worth training on",
+        "- [ ] **Reject** — style/lint noise or needless abstraction",
+        "- [ ] **Reject** — weak, inaccurate, or broken verification",
+        "- [ ] **Reject** — wrong tradeoff or silent behavior shift",
+        "- **Notes:**",
         "",
-        f"- **Decision:** {decision} (quality score: {quality}/5)",
-        f"- **Chosen strategy:** `{chosen_id}`",
-        f"- **Rejected strategy:** `{rejected_id}`",
-        f"- **Repository:** {episode.get('repo')} (`{episode.get('license')}`, commit `{str(episode.get('commit', ''))[:12]}`)",
-        f"- **Module:** `{episode.get('crate')}` / `{episode.get('file_path')}`",
+        "## Task",
         "",
-        "## Task brief",
+        "| Part | Description |",
+        "|---|---|",
+        f"| Routine | {_table_cell(task.get('routine_task', ''), 400)} |",
+        f"| Failure | {_table_cell(task.get('failure_scenario', ''), 400)} |",
+        f"| Change | {_table_cell(task.get('policy_change', ''), 400)} |",
         "",
-        str(task.get("task_brief", "")),
+        "## Key Findings",
         "",
-        "## Blind reader summary",
+    ]
+
+    surprises = comparison.get("surprises") or []
+    if surprises:
+        lines += [
+            "| Type | Axis | Location | Caller Impact |",
+            "|---|---|---|---|",
+        ]
+        for s in surprises:
+            lines.append(
+                f"| `{s.get('kind', '')}` | `{s.get('defect_axis', '')}` "
+                f"| `{_table_cell(s.get('source_location', ''), 60)}` "
+                f"| {_table_cell(s.get('caller_consequence', ''), 200)} |"
+            )
+    else:
+        lines.append("No consequential surprises recorded.")
+
+    if drafts and any((d.get("receipt") or {}).get("ok") is not None for d in drafts):
+        lines += [
+            "",
+            "## Compiler Checks",
+            "",
+            "| Strategy | Gate | Reason | Original Fail | Lines Changed |",
+            "|---|---|---|---|---|",
+        ]
+        for d in drafts:
+            r = d.get("receipt") or {}
+            lines.append(
+                f"| `{d.get('strategy_id')}` | `{r.get('gate_passed')}` "
+                f"| `{r.get('gate_reason', '-')}` | `{r.get('original_failure_kind', '-')}` "
+                f"| {r.get('lines_changed', '-')} |"
+            )
+
+    lines += [
+        "",
+        f"## Winner (`{chosen_id}`)",
+        "",
+        _clean_text(verdict.get("chosen_response", "")),
+        "",
+        f"## Rejected (`{rejected_id}`)",
+        "",
+        f"**Why rejected:** {_clean_text(verdict.get('rejected_reason', ''))}",
+        "",
+        "<details>",
+        "<summary>Full rejected response</summary>",
+        "",
+        _clean_text(verdict.get("dpo_rejected", "(none emitted)")),
+        "",
+        "</details>",
+        "",
+        "<details>",
+        "<summary>Judge notes and working analysis (Steps 1-3)</summary>",
+        "",
+        "### Judge notes",
+        "",
+        _clean_text(verdict.get("judge_notes", "")),
+        "",
+        "### Working analysis",
+        "",
+        _clean_text(verdict.get("chosen_thinking", "")),
+        "",
+        "</details>",
+        "",
+        "<details>",
+        "<summary>Blind reader predictions</summary>",
         "",
     ]
 
     for i, pred in enumerate(predictions, start=1):
-        hes = pred.get("hesitations") or []
         lines.append(f"### Reader {i} (friction: {pred.get('friction_score', '?')}/5)")
-        lines.append(f"- **Lens:** {pred.get('lens', '')}")
-        lines.append(f"- **One-line responsibility:** {pred.get('responsibility_one_line', '')}")
-        if hes:
-            for h in hes[:3]:
-                lines.append(f"- **Hesitation:** {h.get('question', '')} -> *{h.get('first_answer', '')}* (cue: {h.get('cue', '')})")
+        lines.append(f"- **Lens:** {_clean_text(pred.get('lens', ''))}")
+        lines.append(f"- **Responsibility:** {_clean_text(pred.get('responsibility_one_line', ''))}")
+        for h in (pred.get("hesitations") or [])[:4]:
+            lines.append(f"- **Hesitation:** {_clean_text(h.get('question', ''))} -> *{_clean_text(h.get('first_answer', ''))}*")
         lines.append("")
 
     lines += [
-        "## Comparison findings",
+        "</details>",
         "",
-        f"- **Defect found:** {comparison.get('defect_found')}",
-        f"- **Severity:** {comparison.get('severity')}",
-        f"- **Keep-design argument:** {comparison.get('keep_design_argument', '')}",
+        "<details>",
+        "<summary>Public surface shown to blind readers</summary>",
         "",
-    ]
-    for s in comparison.get("surprises") or []:
-        lines.append(f"- **{s.get('kind')} / {s.get('defect_axis', '')}** (`{s.get('source_location', '')}`): {s.get('caller_consequence', '')}")
-
-    lines += [
-        "",
-        "## Compiler receipts",
-        "",
-    ]
-    for d in drafts:
-        r = d.get("receipt") or {}
-        lines.append(
-            f"- `{d.get('strategy_id')}` ({d.get('kind')}): "
-            f"`gate_passed={r.get('gate_passed')}`, "
-            f"reason=`{r.get('gate_reason')}`, "
-            f"orig_fail=`{r.get('original_failure_kind', '-')}`, "
-            f"lines_changed={r.get('lines_changed', '-')}"
-        )
-
-    lines += [
-        "",
-        "## Judge notes",
-        "",
-        str(verdict.get("judge_notes", "")),
-        "",
-        "## Chosen thinking",
-        "",
-        str(verdict.get("chosen_thinking", "")),
-        "",
-        "## Chosen response",
-        "",
-        str(verdict.get("chosen_response", "")),
-        "",
-        "## DPO rejected response",
-        "",
-        f"**Reason:** {verdict.get('rejected_reason', '')}",
-        "",
-        str(verdict.get("dpo_rejected", "(none emitted)")),
-        "",
-        "## Public surface shown to blind readers",
-        "",
-        f"```{episode.get('language', 'rust')}",
+        f"```{lang}",
         str(seed.get("public_surface", "")).rstrip(),
         "```",
+        "",
+        "</details>",
         "",
     ]
     return "\n".join(lines)
