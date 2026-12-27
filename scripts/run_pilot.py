@@ -83,134 +83,77 @@ def _table_cell(text: object, max_chars: int = 180) -> str:
     return s.replace("|", "\\|")
 
 
-def render_review_card(episode: dict[str, object], seed: dict[str, object]) -> str:
+def _source_link(episode: dict[str, object]) -> str:
+    repo_url = str(episode.get("repo_url", "")).rstrip("/")
+    commit = str(episode.get("commit", ""))
+    file_path = str(episode.get("file_path", "")).lstrip("/")
+    if repo_url.startswith("https://github.com/") and commit and file_path:
+        return f"[{file_path}]({repo_url}/blob/{commit}/{file_path})"
+    return f"`{file_path}`"
+
+
+def render_review_card(episode: dict[str, object], _seed: dict[str, object]) -> str:
     verdict = episode.get("verdict") or {}
     comparison = episode.get("comparison") or {}
     task = episode.get("task") or {}
     drafts = episode.get("drafts") or []
-    predictions = episode.get("predictions") or []
 
+    seed_id = str(episode.get("seed_id", ""))
     decision = verdict.get("decision", "unknown")
-    quality = verdict.get("quality_score", "?")
-    chosen_id = verdict.get("chosen_strategy_id", "")
-    rejected_id = verdict.get("rejected_strategy_id", "")
-    lang = str(episode.get("language", "rust"))
+    is_keep = decision == "accept_keep_design"
+    outcome = "Keep existing API" if is_keep else ("Recommend change" if decision == "accept_fix" else "Dropped")
+    src_link = _source_link(episode)
 
     lines: list[str] = [
-        f"# `{episode.get('seed_id')}`",
+        f"# {seed_id}",
         "",
-        "| Field | Value |",
-        "|---|---|",
-        f"| Decision | **{decision}** (quality {quality}) |",
-        f"| Winner vs. Rejected | `{chosen_id}` vs. `{rejected_id}` |",
-        f"| Source | `{episode.get('crate')}` / `{episode.get('file_path')}` (`{episode.get('license')}`, `{str(episode.get('commit', ''))[:10]}`) |",
-        f"| Defect found | `{comparison.get('defect_found')}` (severity: `{comparison.get('severity')}`) |",
+        f"Source: {src_link} (`{episode.get('license')}`) | Outcome: **{outcome}** | Defect found: `{comparison.get('defect_found')}`",
         "",
-        "## Grade",
+        "## Does this training pair match your judgment?",
         "",
-        "- [ ] **Accept** — right call, clean contrast, worth training on",
-        "- [ ] **Reject** — style/lint noise or needless abstraction",
-        "- [ ] **Reject** — weak, inaccurate, or broken verification",
-        "- [ ] **Reject** — wrong tradeoff or silent behavior shift",
-        "- **Notes:**",
+        "- [ ] **Yes** — teach the model this answer over the rejected one",
+        "- [ ] **No** — bad technical claim or broken example",
+        "- [ ] **No** — over-engineered, nitpicky, or wrong tradeoff",
+        "- [ ] **No** — question/task is unfair or unclear",
+        "- **Why:**",
         "",
-        "## Task",
+        "## What the caller was asked",
         "",
-        "| Part | Description |",
-        "|---|---|",
-        f"| Routine | {_table_cell(task.get('routine_task', ''), 0)} |",
-        f"| Failure | {_table_cell(task.get('failure_scenario', ''), 0)} |",
-        f"| Change | {_table_cell(task.get('policy_change', ''), 0)} |",
-        "",
-        "## Key Findings",
+        f"- **Routine:** {_table_cell(task.get('routine_task', ''), 0)}",
+        f"- **Failure:** {_table_cell(task.get('failure_scenario', ''), 0)}",
+        f"- **Change:** {_table_cell(task.get('policy_change', ''), 0)}",
         "",
     ]
 
-    surprises = comparison.get("surprises") or []
-    if surprises:
+    # Show compiler gate line only when the sandbox actually ran.
+    chosen_id = verdict.get("chosen_strategy_id", "")
+    chosen_draft = next((d for d in drafts if d.get("strategy_id") == chosen_id), None)
+    receipt = (chosen_draft or {}).get("receipt") or {}
+    if receipt.get("ok") is not None and receipt.get("gate_reason") != "not_a_patch":
         lines += [
-            "| Type | Axis | Location | Caller Impact |",
-            "|---|---|---|---|",
+            f"**Compiler check on winner:** `gate_passed={receipt.get('gate_passed')}` (`{receipt.get('gate_reason')}`, `lines_changed={receipt.get('lines_changed', '-')}`)",
+            "",
         ]
-        for s in surprises:
-            lines.append(
-                f"| `{s.get('kind', '')}` | `{s.get('defect_axis', '')}` "
-                f"| `{_table_cell(s.get('source_location', ''), 0)}` "
-                f"| {_table_cell(s.get('caller_consequence', ''), 0)} |"
-            )
-    else:
-        lines.append("No consequential surprises recorded.")
-
-    if drafts and any((d.get("receipt") or {}).get("ok") is not None for d in drafts):
+    elif episode.get("compiled_verified") is False:
         lines += [
+            "**Compiler check:** Not compiled yet (review evidence only).",
             "",
-            "## Compiler Checks",
-            "",
-            "| Strategy | Gate | Reason | Original Fail | Lines Changed |",
-            "|---|---|---|---|---|",
         ]
-        for d in drafts:
-            r = d.get("receipt") or {}
-            lines.append(
-                f"| `{d.get('strategy_id')}` | `{r.get('gate_passed')}` "
-                f"| `{r.get('gate_reason', '-')}` | `{r.get('original_failure_kind', '-')}` "
-                f"| {r.get('lines_changed', '-')} |"
-            )
 
     lines += [
-        "",
-        f"## Winner (`{chosen_id}`)",
+        "## Teach this (Winner)",
         "",
         _clean_text(verdict.get("chosen_response", "")),
         "",
-        f"## Rejected (`{rejected_id}`)",
+        "## Not this (Rejected)",
         "",
         f"**Why rejected:** {_clean_text(verdict.get('rejected_reason', ''))}",
         "",
-        "<details>",
-        "<summary>Full rejected response</summary>",
-        "",
         _clean_text(verdict.get("dpo_rejected", "(none emitted)")),
         "",
-        "</details>",
+        "---",
         "",
-        "<details>",
-        "<summary>Judge notes and working analysis (Steps 1-3)</summary>",
-        "",
-        "### Judge notes",
-        "",
-        _clean_text(verdict.get("judge_notes", "")),
-        "",
-        "### Working analysis",
-        "",
-        _clean_text(verdict.get("chosen_thinking", "")),
-        "",
-        "</details>",
-        "",
-        "<details>",
-        "<summary>Blind reader predictions</summary>",
-        "",
-    ]
-
-    for i, pred in enumerate(predictions, start=1):
-        lines.append(f"### Reader {i} (friction: {pred.get('friction_score', '?')}/5)")
-        lines.append(f"- **Lens:** {_clean_text(pred.get('lens', ''))}")
-        lines.append(f"- **Responsibility:** {_clean_text(pred.get('responsibility_one_line', ''))}")
-        for h in (pred.get("hesitations") or [])[:4]:
-            lines.append(f"- **Hesitation:** {_clean_text(h.get('question', ''))} -> *{_clean_text(h.get('first_answer', ''))}*")
-        lines.append("")
-
-    lines += [
-        "</details>",
-        "",
-        "<details>",
-        "<summary>Public surface shown to blind readers</summary>",
-        "",
-        f"```{lang}",
-        str(seed.get("public_surface", "")).rstrip(),
-        "```",
-        "",
-        "</details>",
+        f"Full audit data (blind readers, header snapshot, working notes): `../raw/{seed_id}.json`",
         "",
     ]
     return "\n".join(lines)
