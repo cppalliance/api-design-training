@@ -360,6 +360,7 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=0, help="Process at most N pending seeds (0 = all).")
     parser.add_argument("--jobs", type=int, default=11, help="Number of episodes to run concurrently (default: 11).")
     parser.add_argument("--min-quality", type=int, default=4, help="Minimum quality_score (0..5) required for sft.jsonl/dpo.jsonl export (default: 4).")
+    parser.add_argument("--retries", type=int, default=1, help="Automatic retries per failed episode (default: 1).")
     parser.add_argument("--timeout", type=int, default=1200, help="Per-episode wall-clock timeout in seconds.")
     parser.add_argument("--force", action="store_true", help="Re-run seeds that already have raw output.")
     args = parser.parse_args()
@@ -442,8 +443,18 @@ def main() -> int:
             "--timeout",
             str(args.timeout),
         ]
-        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, errors="replace")
-        elapsed = time.monotonic() - started
+        proc = None
+        elapsed = 0.0
+        max_attempts = max(1, args.retries + 1)
+        for attempt in range(1, max_attempts + 1):
+            proc = subprocess.run(cmd, env=env, capture_output=True, text=True, errors="replace")
+            elapsed = time.monotonic() - started
+            if proc.returncode == 0:
+                break
+            if attempt < max_attempts:
+                with print_lock:
+                    print(f"[{idx}/{total}] RETRY {sid} after exit {proc.returncode} ({elapsed:.1f}s)", flush=True)
+        assert proc is not None
         if proc.returncode != 0:
             err_log = out_dir / f"{sid}.error.log"
             err_log.write_text((proc.stdout + "\n" + proc.stderr).strip() + "\n", encoding="utf-8")

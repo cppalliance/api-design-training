@@ -94,12 +94,17 @@ local submit = tools.adhoc({
   },
   stop = true,
 }, function(a)
+  local pc = (a.policy_change or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+  if #pc < 10 or pc == "none" or pc == "n/a" or pc == "none." then
+    return nil, "policy_change must name one concrete plausible requirement change, never 'None'"
+  end
   var.task = a
   return "ok"
 end)
 
+local lib = require("/Lib")
 tools.offer(submit)
-models.loop(models.get("fast", { max_tokens = 4096 }))
+lib.loop_with_retry("fast", 4096, 8192)
 if not var.task then error("submit_task produced no task brief") end
 log("task brief ready for " .. var.seed_id .. " (" .. args.language .. ", verifier=" .. var.verifier_name .. ")")
 ```
@@ -244,8 +249,9 @@ local submit = tools.adhoc({
   return "ok"
 end)
 
+local lib = require("/Lib")
 tools.offer(submit)
-models.loop(models.get("strong", { max_tokens = 32768 }))
+lib.loop_with_retry("strong", 32768, 49152)
 if not var.comparison then error("submit_comparison produced no comparison") end
 store.write("comparison.json", json.encode(var.comparison))
 log("comparison done: defect_found=" .. tostring(var.comparison.defect_found) .. ", severity=" .. var.comparison.severity)
@@ -338,7 +344,7 @@ Call `submit_draft` once.
 
 ```lua
 local allow_edit = (var.has_verifier and item.id == "minimal_fix")
-local max_out = allow_edit and 32768 or 6144
+local max_out = allow_edit and 32768 or 12288
 
 messages:system(prompt.section("System"))
 messages:user(prose)
@@ -392,6 +398,22 @@ local submit = tools.adhoc({
     if edit_count == 0 then
       return nil, "call replace_in_file at least once before submitting kind=fix"
     end
+    local tc = a.test_code or ""
+    if tc:find(".__doc__", 1, true) then
+      local doc_asserts = 0
+      local total_asserts = 0
+      for line in tc:gmatch("[^\r\n]+") do
+        if line:find("assert", 1, true) then
+          total_asserts = total_asserts + 1
+          if line:find(".__doc__", 1, true) then
+            doc_asserts = doc_asserts + 1
+          end
+        end
+      end
+      if total_asserts > 0 and doc_asserts == total_asserts then
+        return nil, "test_code must assert runtime behavior, not only __doc__ text"
+      end
+    end
     a.modified_content = content
   else
     a.modified_content = ""
@@ -404,12 +426,19 @@ local submit = tools.adhoc({
   return json.encode(a)
 end)
 
+local lib = require("/Lib")
 if allow_edit then
   tools.offer({ replace, submit })
 else
   tools.offer(submit)
 end
-return models.loop(models.get(item.model_role or "default", { max_tokens = max_out }))
+local role = item.model_role or "default"
+local ok, res = pcall(lib.loop_with_retry, role, max_out, math.min(max_out + 16384, 49152))
+if not ok then
+  log("drafter " .. tostring(item.id) .. " failed after retry: " .. tostring(res))
+  return json.encode({ kind = "worker_error", title = "", thinking = "", response = "", test_code = "", test_name = "", modified_content = "", error = tostring(res) })
+end
+return res
 ```
 
 #### System
@@ -566,15 +595,28 @@ local submit = tools.adhoc({
   return "ok"
 end)
 
+local lib = require("/Lib")
 tools.offer(submit)
-models.loop(models.get("strong", { max_tokens = 32768 }))
+lib.loop_with_retry("strong", 32768, 49152)
 if not var.verdict then error("submit_verdict produced no verdict") end
 
 -- Hard mechanical safety check: never emit accept_fix without gate_passed=true when a verifier exists.
 local chosen_receipt = nil
+local rejected_draft = nil
 for i = 1, #var.verified_drafts do
-  if var.verified_drafts[i].strategy_id == var.verdict.chosen_strategy_id then
-    chosen_receipt = var.verified_drafts[i].receipt
+  local d = var.verified_drafts[i]
+  if d.strategy_id == var.verdict.chosen_strategy_id then
+    chosen_receipt = d.receipt
+  end
+  if d.strategy_id == var.verdict.rejected_strategy_id then
+    rejected_draft = d
+  end
+end
+-- Keep dpo_rejected consistent with rejected_strategy_id whenever that draft has prose.
+if rejected_draft and type(rejected_draft.response) == "string" then
+  local dr = rejected_draft.response:gsub("^%s+", ""):gsub("%s+$", "")
+  if #dr >= 80 then
+    var.verdict.dpo_rejected = dr
   end
 end
 if var.has_verifier and var.verdict.decision == "accept_fix" and (not chosen_receipt or not chosen_receipt.gate_passed) then
@@ -698,3 +740,25 @@ verify_cpp_patch
 - `test_code` must be a complete C++20 program with `int main()` returning `0` on success (compiled with `clang++ -std=c++20 -fuse-ld=lld -fsanitize=address,undefined` against Boost 1.93.0 offline under `--network=none`).
 - Write `test_code` so it compiles against BOTH the original header and your modified header and fails on the original via assertion, exception, or sanitizer error (not a missing-symbol compile error).
 - When `kind` is `"keep_design"`, skip `replace_in_file` and set `test_code` and `test_name` to `""`.
+
+## Lib
+
+```lua
+local M = {}
+
+function M.loop_with_retry(role, first_max, retry_max)
+  local ok, res = pcall(models.loop, models.get(role, { max_tokens = first_max }))
+  if ok then
+    return res
+  end
+  local code = (type(res) == "table" and res.code) or ""
+  if code == "empty_reply" or code == "malformed_response" then
+    log("retrying " .. tostring(role) .. " after " .. tostring(code) .. " (max_tokens " .. tostring(first_max) .. " -> " .. tostring(retry_max) .. ")")
+    messages:user("Your previous response hit the token limit or returned no tool call. Think very briefly (at most 3 short bullets) and call the required tool immediately.")
+    return models.loop(models.get(role, { max_tokens = retry_max }))
+  end
+  error(res)
+end
+
+return M
+```
