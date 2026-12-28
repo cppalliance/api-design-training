@@ -200,7 +200,7 @@ declarations and doc comments.
 ```lua
 local lib = require("/Lib")
 local readers = lib.parse_items(prompt.section("Lenses", "list").items)
-local predictions = lib.fanout_json("RunReader", readers, function(e, item)
+local predictions = lib.decode_results(tasks.fanout("RunReader", readers), readers, function(e, item)
   e.lens = item.text
   e.reader_role = item.name
   return e
@@ -389,7 +389,7 @@ for _, s in ipairs(lib.parse_items(prompt.section("Strategies", "list").items)) 
   end
 end
 
-local drafts = lib.fanout_json("RunDrafter", strategies, function(d, item)
+local drafts = lib.decode_results(tasks.fanout("RunDrafter", strategies), strategies, function(d, item)
   d.strategy_id = item.id
   d.model_role = item.model_role
   return d
@@ -770,10 +770,10 @@ function M.profile(items, lang)
   return "none", ""
 end
 
---- Fan out a child section returning JSON objects and attach fields via tag.
-function M.fanout_json(section, items, tag)
+--- Decode JSON objects from tasks.fanout results and attach fields via tag.
+function M.decode_results(results, items, tag)
   local out = json.array()
-  for i, r in ipairs(tasks.fanout(section, items)) do
+  for i, r in ipairs(results) do
     local ok, decoded = pcall(json.decode, r.ok and r.text or "")
     local entry = (ok and type(decoded) == "table") and decoded or nil
     if entry then
