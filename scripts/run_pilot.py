@@ -287,7 +287,7 @@ def _clean_card_prose(text: object, *, is_rejected: bool = False) -> str:
     return _demote_h2(s)
 
 
-def _unified_diff_block(old: str, new: str, file_path: str, max_lines: int = 60) -> str:
+def _unified_diff_block(old: str, new: str, file_path: str, max_lines: int = 140) -> str:
     diff = list(
         difflib.unified_diff(
             old.splitlines(),

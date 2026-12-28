@@ -56,7 +56,7 @@ Using ONLY the public surface below, write a concise, realistic caller brief:
 2. One failure, error, invalid-input, timeout, cancellation, lifetime, move, mutation, or retry recovery scenario where the caller must know what already happened, what stays usable, and whether retrying is safe.
 3. One plausible small policy or requirement change callers might need next.
 
-Keep the brief concrete and strictly grounded in the supplied declarations and docs. Format code cleanly: use backticks only for one or two symbols (for example `channel<T>` or `is_open()`), never leave code unstyled, and place any full signature, declaration, or multi-step call expression in a language-tagged fenced code block introduced with grammatical prose.
+Keep the brief concrete and strictly grounded in the supplied declarations and docs. Format code cleanly: put backticks around every individual type, method, or symbol name in prose (never leave `boost::cobalt::channel<int>` or `is_open()` unstyled), keep inline backticks strictly to 1-2 short identifiers, and place any full signature, declaration, statement, or multi-step call expression in a language-tagged fenced code block introduced with grammatical prose.
 
 ---
 
@@ -97,6 +97,17 @@ local submit = tools.adhoc({
   local pc = (a.policy_change or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
   if #pc < 10 or pc == "none" or pc == "n/a" or pc == "none." then
     return nil, "policy_change must name one concrete plausible requirement change, never 'None'"
+  end
+  local rt = (a.routine_task or ""):lower()
+  if rt:match("^%s*add%s+a?n?%s*[%w_%-`]+%s+[%w_%-`]*%s*method")
+    or rt:match("^%s*add%s+a?n?%s*[%w_%-`]+%s+[%w_%-`]*%s*function")
+    or rt:match("^%s*add%s+a?n?%s*method")
+    or rt:match("^%s*add%s+a?n?%s*function")
+    or rt:match("^%s*add%s+a?n?%s*overload")
+    or rt:match("^%s*implement%s+a?n?%s*")
+    or rt:match("^%s*create%s+a?n?%s*new%s+method")
+    or rt:match("^%s*create%s+a?n?%s*new%s+function") then
+    return nil, "routine_task must be an external caller task using what is ALREADY exported — never ask to add a new method, function, or overload inside the module"
   end
   var.task = a
   return "ok"
@@ -542,7 +553,13 @@ end
 var.drafts_summary_json = json.encode(summary)
 
 messages:system(prompt.section("System"))
-messages:user(prose)
+messages:user(
+  prose
+  .. "\n\n**Real callers in this repository (ground truth for examples)**\n\n```" .. args.language .. "\n"
+  .. args.callers_summary .. "\n```\n\n"
+  .. "**Full implementation (ground truth for verbatim quotes)**\n\n```" .. args.language .. "\n"
+  .. args.private_impl .. "\n```\n"
+)
 
 local submit = tools.adhoc({
   name = "submit_verdict",
@@ -604,7 +621,7 @@ end)
 
 local lib = require("/Lib")
 tools.offer(submit)
-lib.loop_with_retry("strong", 12288, 16384, 2)
+lib.loop_with_retry("default", 16384, 24576, 2)
 if not var.verdict then error("submit_verdict produced no verdict") end
 
 -- Hard mechanical safety check: never emit accept_fix without gate_passed=true when a verifier exists.
@@ -704,11 +721,15 @@ return json.encode(output)
 
 You are a principal library author judging API design review episodes across languages. Reward caller simplicity, explicit failure/lifetime/cancellation/retry semantics, minimal surface, and verified receipts. Penalize over-engineering, ungrounded claims, and hiding uncertainty. Rules for clean review cards:
 - Never write "Verification confirms" or "already verified" when no sandbox test ran.
-- Never reference bare "Candidate 2" or "Candidate 3"; name and briefly summarize each alternative inline.
+- Address every symbol named in `Routine` and `Failure` directly in `chosen_response` (never ignore a type or helper the Task named).
+- Whenever `chosen_response` asserts an internal behavior (such as a return value, error code, guard, or lifetime rule), include a verbatim 1-to-5-line fenced quote from `private_impl` backing that claim so blind reviewers can verify it from the card alone. Never invent partial structs with uninitialized pointers.
+- Keep every caller code snippet minimal (3 to 12 lines), syntactically complete, and accurate for the library's actual API (never call a free function as a member like `proc.execute()`, never pass a fixed array to `asio::dynamic_buffer`, check lambda captures such as `[&]`, return types, and completion tokens). On `accept_keep_design` (when no compiler test ran), prefer quoting short verbatim lines from `callers_summary` or `private_impl` over inventing new programs from memory.
+- Keep `chosen_response` internally consistent: never state a behavior as guaranteed and also list that same behavior as unconfirmed in `Open questions`, and verify preconditions (such as `operator bool()` vs `ready()`) against the quoted line from `private_impl`.
+- Never reference bare "Candidate 2" or "Candidate 3" or internal strategy slugs (`minimal_fix`, `keep_and_document`, `over_abstract_contrast`); name and briefly summarize each alternative in plain English.
 - Never make absolute claims like "no public API can construct X" when struct fields are public; say "no library constructor or deserializer produces X".
 - Never endorse the same edit inside both `chosen_response` and `dpo_rejected`.
 - Never emit XML tags or `thinking:` markers inside tool arguments.
-- Format code cleanly: use backticks only for one or two symbols, never leave code unstyled, and put any full signature, declaration, or multi-token call expression in a language-tagged fenced code block introduced with grammatical prose.
+- Format code cleanly: backtick every individual type, symbol, or method name in prose (never unstyled), keep inline backticks strictly to 1-2 short identifiers, and move any full signature, statement, `if (...)` guard, or multi-token call expression into a language-tagged fenced code block introduced with grammatical prose.
 Think briefly (at most 5 short bullets), then call `submit_verdict` immediately with complete, sharp `chosen_thinking` and `chosen_response` text and no placeholders.
 
 ## Language Profiles
