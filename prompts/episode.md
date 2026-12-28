@@ -97,9 +97,14 @@ whose first language may not be English.
   callers directly removed broken-code defects across our pilot checks.
 - **Prefer neutral yes/no checks over defect hunting.** Words like "report a
   finding" or "report a defect" push 30B-35B models to invent clever bugs. In
-  our 6-language test, neutral `submit_check(answer, quote, outcome)` checks
-  with no probe names stayed grounded with verbatim quotes (18/18 ok, 15/18
-  verbatim).
+  our full 6-language sweep (49 seeds, 485/490 checks, 75.3% mean KV cache),
+  single-clause `submit_check(answer, quote, outcome)` questions anchored to
+  the first word of `answer` achieved **0/485 polarity flips (0.00%)** and
+  **458/485 verbatim quotes (94.4%)**.
+- **Keep probe questions tight and single-clause.** Double-clause "or"
+  questions flipped `yes`/`no` polarity. Broad questions fired too often on
+  dynamic languages (for example, saying "JS has no type system") or flagged
+  ordinary helper reuse, so ask about concrete contracts and inline copies.
 - **Drop negative probe names from tool schemas.** Extra `report_*` names add
   bias and tokens. One generic `submit_check` tool keeps schemas tiny and
   gives ~98-99% cross-probe KV cache reuse because every worker shares the
@@ -198,11 +203,14 @@ tool schema and context prefix. No probe names are shown to the model.
 
 1. Does the common caller action require following multiple steps in a
    specific order?
-2. Do two distinct behaviors share the same method or function name?
+2. Do two public overloads or branches under one name have different failure
+   or mutation contracts?
 3. Is the unsafe call shorter to write than the safe call?
-4. Can a caller construct an invalid state that the type system does not stop?
+4. Can a caller construct an invalid state without an immediate check or
+   error?
 5. Can bad input pass past the public entry point without a check or error?
-6. Is one rule or policy repeated in more than one place in this excerpt?
+6. Is one rule or policy reimplemented inline in more than one place (not just
+   calling a shared helper)?
 7. Does a result force the caller to convert or unwrap it before the next
    call?
 8. Does this excerpt leave unclear what stays usable after failure or close?
