@@ -404,63 +404,62 @@ def main() -> int:
         cache_repos_dir=(repo_root_self / "cache" / "repos"),
     )
 
-    with tempfile.TemporaryDirectory(prefix="adt-mcp-cfg-") as tmp:
-        env = os.environ.copy()
-        cfg_path = Path(tmp) / "mcp.json"
-        cfg_path.write_text(json.dumps(mcp_config, indent=2), encoding="utf-8")
-        env["RUNVIL_MCP_CONFIG"] = str(cfg_path)
+    cfg_path = out_dir / "mcp.json"
+    cfg_path.write_text(json.dumps(mcp_config, indent=2), encoding="utf-8")
+    env = os.environ.copy()
+    env["RUNVIL_MCP_CONFIG"] = str(cfg_path)
 
-        print_lock = threading.Lock()
-        errors = 0
-        total = len(pending)
+    print_lock = threading.Lock()
+    errors = 0
+    total = len(pending)
 
-        def run_one(idx: int, seed_file: Path) -> bool:
-            sid = seed_file.stem
-            raw_out = raw_dir / f"{sid}.json"
-            journal = journals_dir / f"{sid}.sqlite"
-            started = time.monotonic()
+    def run_one(idx: int, seed_file: Path) -> bool:
+        sid = seed_file.stem
+        raw_out = raw_dir / f"{sid}.json"
+        journal = journals_dir / f"{sid}.sqlite"
+        started = time.monotonic()
+        with print_lock:
+            print(f"[{idx}/{total}] Starting {sid}...", flush=True)
+        cmd = [
+            runvil_bin,
+            "run",
+            "--workspace",
+            str(prompts_dir),
+            args.prompt_name,
+            "--input-file",
+            str(seed_file),
+            "--output",
+            str(raw_out),
+            "--journal",
+            str(journal),
+            "--timeout",
+            str(args.timeout),
+        ]
+        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, errors="replace")
+        elapsed = time.monotonic() - started
+        if proc.returncode != 0:
+            err_log = out_dir / f"{sid}.error.log"
+            err_log.write_text((proc.stdout + "\n" + proc.stderr).strip() + "\n", encoding="utf-8")
             with print_lock:
-                print(f"[{idx}/{total}] Starting {sid}...", flush=True)
-            cmd = [
-                runvil_bin,
-                "run",
-                "--workspace",
-                str(prompts_dir),
-                args.prompt_name,
-                "--input-file",
-                str(seed_file),
-                "--output",
-                str(raw_out),
-                "--journal",
-                str(journal),
-                "--timeout",
-                str(args.timeout),
-            ]
-            proc = subprocess.run(cmd, env=env, capture_output=True, text=True, errors="replace")
-            elapsed = time.monotonic() - started
-            if proc.returncode != 0:
-                err_log = out_dir / f"{sid}.error.log"
-                err_log.write_text((proc.stdout + "\n" + proc.stderr).strip() + "\n", encoding="utf-8")
-                with print_lock:
-                    print(f"[{idx}/{total}] ERROR {sid} ({elapsed:.1f}s, exit {proc.returncode}); see {err_log.name}", flush=True)
-                return False
-            try:
-                episode = json.loads(raw_out.read_text(encoding="utf-8"))
-                decision = (episode.get("verdict") or {}).get("decision", "unknown")
-                with print_lock:
-                    print(f"[{idx}/{total}] OK {sid} -> {decision} ({elapsed:.1f}s)", flush=True)
-                return True
-            except (json.JSONDecodeError, OSError) as exc:
-                with print_lock:
-                    print(f"[{idx}/{total}] INVALID JSON {sid} ({elapsed:.1f}s): {exc}", flush=True)
-                return False
+                print(f"[{idx}/{total}] ERROR {sid} ({elapsed:.1f}s, exit {proc.returncode}); see {err_log.name}", flush=True)
+            return False
+        try:
+            episode = json.loads(raw_out.read_text(encoding="utf-8"))
+            decision = (episode.get("verdict") or {}).get("decision", "unknown")
+            with print_lock:
+                print(f"[{idx}/{total}] OK {sid} -> {decision} ({elapsed:.1f}s)", flush=True)
+            return True
+        except (json.JSONDecodeError, OSError) as exc:
+            with print_lock:
+                print(f"[{idx}/{total}] INVALID JSON {sid} ({elapsed:.1f}s): {exc}", flush=True)
+            return False
 
-        workers = max(1, min(args.jobs, total or 1))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = [pool.submit(run_one, idx, seed_file) for idx, seed_file in enumerate(pending, start=1)]
-            for fut in as_completed(futures):
-                if not fut.result():
-                    errors += 1
+    workers = max(1, min(args.jobs, total or 1))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(run_one, idx, seed_file) for idx, seed_file in enumerate(pending, start=1)]
+        for fut in as_completed(futures):
+            if not fut.result():
+                errors += 1
 
     stats = rebuild_jsonl(out_dir, seeds_dir)
     meta_path = write_run_meta(

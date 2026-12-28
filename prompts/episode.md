@@ -144,9 +144,9 @@ log("collected " .. tostring(#predictions) .. " cross-family blind reader predic
 
 ### Lenses
 
-- `default`: Routine caller trying to finish cleanly and safely from the public surface and docs alone.
+- `creative`: Routine caller trying to finish cleanly and safely from the public surface and docs alone.
 - `fast`: Cautious systems caller checking failure, cancellation, lifetime, mutation, defaults, exceptions, and retry safety.
-- `creative`: Maintainer adapting an existing caller to the plausible requirement change without reading internals.
+- `small`: Maintainer adapting an existing caller to the plausible requirement change without reading internals.
 
 ### RunReader
 
