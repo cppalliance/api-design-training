@@ -41,6 +41,16 @@ args:
       items:
         type: string
       default: []
+    sources:
+      type: array
+      items:
+        type: string
+      default: []
+    companions:
+      type: array
+      items:
+        type: string
+      default: []
     public_surface:
       type: string
     private_impl:
