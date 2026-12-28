@@ -255,7 +255,9 @@ for _, raw in ipairs(items) do
   if not id or not role then
     error("invalid strategy bullet (expected `- `id`: role`): " .. tostring(raw))
   end
-  strategies[#strategies + 1] = { id = id, role = role }
+  if var.comparison.defect_found or id == "keep_design" or id == "over_abstract_contrast" then
+    strategies[#strategies + 1] = { id = id, role = role }
+  end
 end
 
 local results = tasks.fanout(models.get("default", { max_tokens = 12288 }), "RunDrafter", strategies)
@@ -376,7 +378,8 @@ local submit = tools.adhoc({
   },
   stop = true,
 }, function(a)
-  if a.kind == "fix" then
+  local allow_edit = (item.id ~= "keep_design" and item.id ~= "keep_and_document" and item.id ~= "over_abstract_contrast")
+  if a.kind == "fix" and allow_edit then
     if edit_count == 0 then
       return nil, "call replace_in_file at least once before submitting kind=fix"
     end
@@ -387,7 +390,12 @@ local submit = tools.adhoc({
   return json.encode(a)
 end)
 
-tools.offer({ replace, submit })
+local allow_edit = (item.id ~= "keep_design" and item.id ~= "keep_and_document" and item.id ~= "over_abstract_contrast")
+if allow_edit then
+  tools.offer({ replace, submit })
+else
+  tools.offer(submit)
+end
 return models.loop(models.get("default", { max_tokens = 12288 }))
 ```
 
