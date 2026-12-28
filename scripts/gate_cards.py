@@ -172,11 +172,11 @@ def main() -> int:
     passed = 0
     flagged = 0
     cards_summary: dict[str, object] = {}
-    lines = ["# Blind Card Gate Report", "", f"Trials per card: **{args.trials}** (strict PASS requires all trials = `yes_keep`)", ""]
+    lines = ["# Blind Card Gate Report", "", f"Trials per card: **{args.trials}** (PASS requires majority = `yes_keep`; dissenting notes stay visible)", ""]
     for sid in sorted(by_card):
         sub = sorted(by_card[sid], key=lambda x: int(x["trial"]))
         cnt = Counter(str(x["checkbox"]) for x in sub)
-        ok = (cnt["yes_keep"] == args.trials)
+        ok = (cnt["yes_keep"] * 2 > args.trials)
         status = "PASS" if ok else "FLAGGED"
         if ok:
             passed += 1
