@@ -146,7 +146,8 @@ overload inside the module):
 
 1. One routine real-world task for an external caller.
 2. One failure, invalid-input, timeout, cancellation, lifetime, move,
-   mutation, or retry scenario.
+   mutation, or retry scenario. If a doc comment already promises a guard,
+   frame it as verifying that guarantee rather than claiming it crashes.
 3. One plausible small requirement change callers might need next.
 
 Backtick individual types, symbols, and method names (one or two inline); put
@@ -550,9 +551,9 @@ commit: {{args.commit}}, verifier: {{var.verifier_name}})
 {{var.drafts_summary_json}}
 ```
 
-First call `record_fact` once per verified, caller-relevant fact (typically
-4 to 8 facts, with exact verbatim quotes when code, overloads, or error
-strings matter). Then call `submit_verdict` once.
+First call `record_fact` once per decisive, caller-relevant fact (typically
+4 to 6 sharp facts — skip trivia — with exact verbatim quotes when code,
+overloads, or error strings matter). Then call `submit_verdict` once.
 
 ```lua
 local lib = require("/Lib")
@@ -632,6 +633,9 @@ record verified caller-relevant facts with `record_fact`, then call
 `submit_verdict`.
 
 - Never choose `accept_fix` when a verifier ran unless `gate_passed: true`.
+- Never reject a good design purely because a draft patch hit a compile or
+  harness error; judge the design on caller merits and do not cite internal
+  harness failures as design arguments.
 - Choose `accept_keep_design` when no concrete finding hurts callers or every
   fix costs more than the harm prevented; choose `drop` when evidence is weak.
 - Cover every task requirement in `record_fact` so the writer never drops one.
