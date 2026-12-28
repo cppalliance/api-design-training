@@ -246,7 +246,7 @@ local submit = tools.adhoc({
 end)
 
 tools.offer(submit)
-models.loop(models.get("strong", { max_tokens = 12288 }))
+models.loop(models.get("strong", { max_tokens = 24576 }))
 if not var.comparison then error("submit_comparison produced no comparison") end
 store.write("comparison.json", json.encode(var.comparison))
 log("comparison done: defect_found=" .. tostring(var.comparison.defect_found) .. ", severity=" .. var.comparison.severity)
