@@ -99,7 +99,7 @@ local submit = tools.adhoc({
 end)
 
 tools.offer(submit)
-models.loop(models.get("default", { max_tokens = 4096 }))
+models.loop(models.get("fast", { max_tokens = 4096 }))
 if not var.task then error("submit_task produced no task brief") end
 log("task brief ready for " .. var.seed_id .. " (" .. args.language .. ", verifier=" .. var.verifier_name .. ")")
 ```
@@ -111,17 +111,27 @@ You craft concrete, realistic external-caller tasks strictly from a module's pub
 ## Blind Readers
 
 ```lua
-local lenses = prompt.section("Lenses", "list").items
-local results = tasks.fanout(models.get("default", { max_tokens = 8192 }), "RunReader", lenses)
+local lens_items = prompt.section("Lenses", "list").items
+local readers = {}
+for _, raw in ipairs(lens_items) do
+  local role, lens = raw:match("^`([^`]+)`:%s*(.+)$")
+  if not role or not lens then
+    error("invalid lens bullet (expected `- `role`: lens`): " .. tostring(raw))
+  end
+  readers[#readers + 1] = { role = role, lens = lens }
+end
+
+local results = tasks.fanout("RunReader", readers)
 local predictions = json.array()
 for i, r in ipairs(results) do
   if r.ok and r.text and r.text ~= "" then
     local ok, decoded = pcall(json.decode, r.text)
     if ok and type(decoded) == "table" then
-      decoded.lens = lenses[i]
+      decoded.lens = readers[i].lens
+      decoded.reader_role = readers[i].role
       predictions[#predictions + 1] = decoded
     else
-      predictions[#predictions + 1] = { lens = lenses[i], raw = r.text }
+      predictions[#predictions + 1] = { lens = readers[i].lens, reader_role = readers[i].role, raw = r.text }
     end
   end
 end
@@ -129,13 +139,14 @@ end
 if #predictions == 0 then error("no blind reader predictions returned") end
 var.predictions = predictions
 store.write("predictions.json", json.encode(predictions))
-log("collected " .. tostring(#predictions) .. " blind reader predictions")
+log("collected " .. tostring(#predictions) .. " cross-family blind reader predictions")
 ```
 
 ### Lenses
 
-- Routine caller trying to finish cleanly and safely from the public surface and docs alone.
-- Cautious systems caller checking failure, cancellation, lifetime, mutation, defaults, exceptions, and retry safety.
+- `default`: Routine caller trying to finish cleanly and safely from the public surface and docs alone.
+- `fast`: Cautious systems caller checking failure, cancellation, lifetime, mutation, defaults, exceptions, and retry safety.
+- `creative`: Maintainer adapting an existing caller to the plausible requirement change without reading internals.
 
 ### RunReader
 
@@ -145,7 +156,8 @@ return execute("fresh-reader.md", {
   module_label = var.module_label,
   public_surface = args.public_surface,
   task_brief = var.task.task_brief,
-  reader_lens = item,
+  reader_lens = item.lens,
+  role = item.role,
 })
 ```
 
@@ -249,6 +261,11 @@ You compare blind caller predictions against the real implementation and callers
 ```lua
 var.comparison_json = json.encode(var.comparison)
 
+local strategy_roles = {
+  minimal_fix = "default",
+  keep_and_document = "fast",
+  over_abstract_contrast = "creative",
+}
 local items = prompt.section("Strategies", "list").items
 local strategies = {}
 for _, raw in ipairs(items) do
@@ -257,23 +274,24 @@ for _, raw in ipairs(items) do
     error("invalid strategy bullet: " .. tostring(raw))
   end
   if var.comparison.defect_found or id == "keep_and_document" or id == "over_abstract_contrast" then
-    strategies[#strategies + 1] = { id = id, role = role }
+    strategies[#strategies + 1] = { id = id, role = role, model_role = strategy_roles[id] or "default" }
   end
 end
 
-local results = tasks.fanout(models.get("default", { max_tokens = 12288 }), "RunDrafter", strategies)
+local results = tasks.fanout("RunDrafter", strategies)
 local drafts = json.array()
 for i, r in ipairs(results) do
   if r.ok and r.text and r.text ~= "" then
     local ok, decoded = pcall(json.decode, r.text)
     if ok and type(decoded) == "table" then
       decoded.strategy_id = strategies[i].id
+      decoded.model_role = strategies[i].model_role
       drafts[#drafts + 1] = decoded
     else
-      drafts[#drafts + 1] = { strategy_id = strategies[i].id, kind = "parse_error", raw = r.text }
+      drafts[#drafts + 1] = { strategy_id = strategies[i].id, model_role = strategies[i].model_role, kind = "parse_error", raw = r.text }
     end
   else
-    drafts[#drafts + 1] = { strategy_id = strategies[i].id, kind = "worker_error", raw = r.text or "" }
+    drafts[#drafts + 1] = { strategy_id = strategies[i].id, model_role = strategies[i].model_role, kind = "worker_error", raw = r.text or "" }
   end
 end
 
@@ -392,7 +410,7 @@ if allow_edit then
 else
   tools.offer(submit)
 end
-return models.loop(models.get("default", { max_tokens = max_out }))
+return models.loop(models.get(item.model_role or "default", { max_tokens = max_out }))
 ```
 
 #### System

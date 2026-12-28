@@ -22,6 +22,10 @@ args:
     reader_lens:
       type: string
       description: Perspective focus for this caller pass
+    role:
+      type: string
+      default: default
+      description: Model role executing this blind reader pass
   required: [language, module_label, public_surface, task_brief, reader_lens]
   additionalProperties: false
 ---
@@ -89,7 +93,7 @@ local submit = tools.adhoc({
 end)
 
 tools.offer(submit)
-local out = models.loop(models.get("default", { max_tokens = 8192 }))
+local out = models.loop(models.get(args.role or "default", { max_tokens = 8192 }))
 return out
 ```
 
