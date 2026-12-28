@@ -143,7 +143,9 @@ whose first language may not be English.
   **98.5% verbatim**, **87.3% KV cache** in 41.3s; `thinking = false` bailed
   out with `unclear` on 38/66). Use `thinking = false` for mechanical merging
   (`Dedupe Findings`: **37/37 quotes kept (100%)** in **5.7s** vs 27.0s and a
-  dropped Go batch on `effort = "low"`).
+  dropped Go batch on `effort = "low"`). On `Write Card`, `effort = "low"`
+  beat `thinking = false` on both quote fidelity (**33/34 = 97.1%** vs 88.2%)
+  and conciseness (**74L / 388w** vs 84L / 508w) in 9.5s total.
 
 **How we keep outputs honest and aligned**
 
