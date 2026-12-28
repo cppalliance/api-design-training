@@ -6,4 +6,4 @@ servers = ["adt-sandbox"]
 
 [models]
 default = "unsloth/unsloth/gemma-4-26B-A4B-it-GGUF"
-strong = "unsloth/unsloth/Ornith-1.5-122B-GGUF"
+strong = "runpod/deepseek-v4-flash"
