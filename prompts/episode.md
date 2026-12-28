@@ -133,6 +133,11 @@ whose first language may not be English.
   constructors/factories dropped from **92% to 67% `yes` (12/12 verbatim)**,
   and inline-only `P6` dropped from **96% to 58% `yes`**.
 
+- **Use `default` for `Dedupe Findings`.** In our 4-model by 6-language
+  benchmark (24 calls), `default` (`deepseek-v4-flash`) kept **30/30 verbatim
+  quotes (100%)** in **6.3s average**, over 6x faster than `creative`
+  (`36/37`, 39.0s) and sharper than `strong` (`33/37`, 20.5s).
+
 **How we keep outputs honest and aligned**
 
 - **Blind first.** Fresh readers never see private code, tests, or history.
@@ -477,7 +482,7 @@ if #var.raw_findings > 1 then
   end, { stop = true })
 
   tools.offer({ keep, done })
-  local ok = pcall(lib.loop_with_retry, "strong", 4096, 8192, 1)
+  local ok = pcall(lib.loop_with_retry, "default", 4096, 8192, 2)
   if ok and #deduped > 0 then
     var.findings = deduped
     var.findings_json = json.encode(deduped)
