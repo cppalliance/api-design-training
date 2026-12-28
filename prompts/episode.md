@@ -51,7 +51,7 @@ args:
 
 ## Design Probes
 
-Each numbered bullet becomes one ad-hoc tool in `Probe Findings`. The text after the tool name becomes the tool's `description` directly, so models read the criterion where they focus most attention: inside the tool schema.
+Each numbered bullet becomes one focused worker in `Probe Findings`. Every worker shares the exact same `report_finding` + `done` toolset and context prefix for KV cache reuse, and receives only its own single probe criterion at the end of the prompt. Grounded in caller-first design principles: make the common safe path shortest, prevent mistakes through the interface, give each decision one owner, make results compose across retries/restarts, and promise only what callers need.
 
 1. `report_state`: Call this when reading, logging, checking emptiness, or iterating mutates, caches, or consumes state so observing the object changes later behavior or breaks read-only or concurrent use.
 2. `report_ownership`: Call this when a harmless local refactor (naming a temporary, reordering a check, returning by value instead of reference, passing a detached method, or mutating during iteration) breaks validity, loses ownership, or silently changes the contract.
@@ -218,7 +218,9 @@ log("probes complete: " .. tostring(#findings) .. " raw finding(s) across " .. t
 
 ### RunProbe
 
-Run ONLY `{{item.name}}` on this pass against the supplied module, real callers, and blind reader predictions (ignore the other `report_*` tools — they are offered identically to preserve KV cache prefix). Record concrete caller-visible findings only (at most 2, never guess unseen bodies). Call `{{item.name}}` and `done` together in the same turn when you have findings, or call `done` immediately if nothing applies.
+**Active probe (`{{item.name}}`):** {{item.text}}
+
+Record only concrete caller-visible findings matching this single probe (at most 2), with exact quoted source evidence. Call `report_finding` and `done` together in the same turn when you have findings, or call `done` immediately if nothing applies.
 
 ```lua
 local lib = require("/Lib")
@@ -226,30 +228,26 @@ messages:system(prompt.section("System"))
 messages:user(var.shared_context)
 messages:user(prose)
 
--- Offer the exact same sorted toolset to every probe worker so the KV cache prefix matches from token 0.
+-- Identical minimal toolset on every worker gives ~99% cross-probe KV cache reuse with zero unrelated tool priming.
 local found = json.array()
-local toolset = {}
-for _, p in ipairs(var.probes) do
-  local probe_name = p.name
-  toolset[#toolset + 1] = lib.tool(
-    probe_name,
-    p.text .. " Record one concrete caller-visible finding with exact quoted source evidence.",
-    {
-      evidence = "Why the interface triggers this issue, naming the symbol and quoting the decisive line.",
-      line = "Approximate line number or symbol location.",
-    },
-    function(a)
-      a.probe = probe_name
-      found[#found + 1] = a
-      return "recorded"
-    end
-  )
-end
-toolset[#toolset + 1] = lib.tool("done", "Finish this probe cleanly with zero or more recorded findings.", {}, function()
+local report = lib.tool(
+  "report_finding",
+  "Record one concrete caller-visible finding matching the active probe, with exact quoted source evidence.",
+  {
+    evidence = "Why the interface triggers the active probe, naming the symbol and quoting the decisive line.",
+    line = "Approximate line number or symbol location.",
+  },
+  function(a)
+    a.probe = item.name
+    found[#found + 1] = a
+    return "recorded"
+  end
+)
+local done = lib.tool("done", "Finish this probe cleanly with zero or more recorded findings.", {}, function()
   return "ok"
 end, { stop = true })
 
-tools.offer(toolset)
+tools.offer({ report, done })
 local ok, err = pcall(lib.loop_with_retry, "strong", 4096, 8192, 1)
 if not ok then
   log("probe " .. item.name .. " failed: " .. tostring(err))
@@ -259,7 +257,13 @@ return json.encode(found)
 
 #### System
 
-You run one focused API design probe. Prefer silence over speculation: call `done` immediately unless you can quote concrete evidence hurting a caller. Never guess unseen implementation bodies. Think briefly (at most 3 short bullets).
+You run one focused API design probe against the supplied module, callers, and blind reader predictions.
+
+- Do not invent findings just to use `report_finding`; call `done` immediately when nothing clearly hurts a caller.
+- Do not guess unseen implementation bodies or assert behavior not visible in the excerpt.
+- Do not report issues belonging to a different probe than the active one asked.
+
+Think briefly (at most 3 short bullets).
 
 ## Dedupe Findings
 
