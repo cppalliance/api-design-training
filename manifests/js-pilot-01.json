@@ -1,0 +1,70 @@
+{
+  "name": "js-pilot-01",
+  "language": "javascript",
+  "repos": {
+    "axios": {
+      "url": "https://github.com/axios/axios",
+      "commit": "c110cd3d7d5c99a4af1d8f9c65d28c5686c143cd",
+      "license": "MIT",
+      "module_format": "esm"
+    },
+    "express": {
+      "url": "https://github.com/expressjs/express",
+      "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+      "license": "MIT",
+      "module_format": "cjs"
+    }
+  },
+  "seeds": [
+    {
+      "seed_id": "axios-headers",
+      "repo": "axios",
+      "file_path": "lib/core/AxiosHeaders.js"
+    },
+    {
+      "seed_id": "axios-merge-config",
+      "repo": "axios",
+      "file_path": "lib/core/mergeConfig.js"
+    },
+    {
+      "seed_id": "axios-interceptor-manager",
+      "repo": "axios",
+      "file_path": "lib/core/InterceptorManager.js"
+    },
+    {
+      "seed_id": "axios-dispatch-request",
+      "repo": "axios",
+      "file_path": "lib/core/dispatchRequest.js"
+    },
+    {
+      "seed_id": "axios-error",
+      "repo": "axios",
+      "file_path": "lib/core/AxiosError.js"
+    },
+    {
+      "seed_id": "express-application",
+      "repo": "express",
+      "file_path": "lib/application.js"
+    },
+    {
+      "seed_id": "express-request",
+      "repo": "express",
+      "file_path": "lib/request.js"
+    },
+    {
+      "seed_id": "express-response",
+      "repo": "express",
+      "file_path": "lib/response.js"
+    },
+    {
+      "seed_id": "express-utils",
+      "repo": "express",
+      "file_path": "lib/utils.js"
+    },
+    {
+      "seed_id": "express-view",
+      "repo": "express",
+      "file_path": "lib/view.js"
+    }
+  ]
+}

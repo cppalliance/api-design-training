@@ -46,6 +46,7 @@ def build_mcp_config(
     cache_volume: str,
     cache_repos_dir: Path | None = None,
     python_docker_image: str = "adt-python-sandbox:latest",
+    js_docker_image: str = "adt-js-sandbox:latest",
 ) -> dict[str, object]:
     child_env: dict[str, str] = {
         "ADT_SEEDS_DIR": str(seeds_dir.resolve()),
@@ -53,6 +54,7 @@ def build_mcp_config(
         "ADT_DOCKER_IMAGE": docker_image,
         "ADT_CARGO_CACHE_VOLUME": cache_volume,
         "ADT_PYTHON_DOCKER_IMAGE": python_docker_image,
+        "ADT_JS_DOCKER_IMAGE": js_docker_image,
     }
     if cache_repos_dir is not None:
         child_env["ADT_CACHE_REPOS_DIR"] = str(cache_repos_dir.resolve())
@@ -270,7 +272,7 @@ def main() -> int:
     if args.limit > 0:
         pending = pending[: args.limit]
 
-    needs_mcp = args.prompt_name in ("episode.md", "python-episode.md")
+    needs_mcp = args.prompt_name in ("episode.md", "python-episode.md", "js-episode.md")
     if args.repo:
         source_repo = Path(args.repo).resolve()
     elif "repo" in manifest:
