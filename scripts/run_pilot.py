@@ -279,7 +279,7 @@ def render_review_card(episode: dict[str, object], _seed: dict[str, object]) -> 
     return "\n".join(lines)
 
 
-def rebuild_jsonl(out_dir: Path, seeds_dir: Path) -> Counter[str]:
+def rebuild_jsonl(out_dir: Path, seeds_dir: Path, min_quality: int = 4) -> Counter[str]:
     raw_dir = out_dir / "raw"
     reviews_dir = out_dir / "reviews"
     reviews_dir.mkdir(parents=True, exist_ok=True)
@@ -296,9 +296,14 @@ def rebuild_jsonl(out_dir: Path, seeds_dir: Path) -> Counter[str]:
 
         verdict = episode.get("verdict") or {}
         decision = str(verdict.get("decision", "drop"))
+        q_raw = verdict.get("quality_score")
+        quality = int(q_raw) if isinstance(q_raw, (int, float)) else 0
         stats[decision] += 1
 
         if decision in ("accept_fix", "accept_keep_design"):
+            if quality < min_quality:
+                stats["below_min_quality"] += 1
+                continue
             meta = {
                 "seed_id": seed_id,
                 "repo": episode.get("repo"),
@@ -353,6 +358,7 @@ def main() -> int:
     parser.add_argument("--cache-volume", default="adt-cargo-cache")
     parser.add_argument("--limit", type=int, default=0, help="Process at most N pending seeds (0 = all).")
     parser.add_argument("--jobs", type=int, default=11, help="Number of episodes to run concurrently (default: 11).")
+    parser.add_argument("--min-quality", type=int, default=4, help="Minimum quality_score (0..5) required for sft.jsonl/dpo.jsonl export (default: 4).")
     parser.add_argument("--timeout", type=int, default=1200, help="Per-episode wall-clock timeout in seconds.")
     parser.add_argument("--force", action="store_true", help="Re-run seeds that already have raw output.")
     args = parser.parse_args()
@@ -461,7 +467,7 @@ def main() -> int:
             if not fut.result():
                 errors += 1
 
-    stats = rebuild_jsonl(out_dir, seeds_dir)
+    stats = rebuild_jsonl(out_dir, seeds_dir, min_quality=args.min_quality)
     meta_path = write_run_meta(
         out_dir=out_dir,
         repo_root=repo_root_self,

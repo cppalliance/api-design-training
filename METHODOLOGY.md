@@ -43,7 +43,7 @@ Earlier pilots used an unconstrained 1 to 5 judge integer, which clustered near 
 - **`verified_check` (0 or 1, computed mechanically in Lua):** Set to `1` only when an automated offline sandbox check actually executed and backs the verdict: `gate_passed: true` for `accept_fix`, or an `accept_keep_design` episode where at least one candidate patch was run in the sandbox (`gate_reason` other than `not_a_patch` or `no_verifier_for_language`). Episodes where no sandbox run executed cap at 4/5.
 - **`strong_contrast` (0 or 1, computed mechanically in Lua):** Set to `1` only when `dpo_rejected` is non-empty, distinct from `chosen_response`, and at least 80 characters long (a real contrasting draft such as over-abstraction, a flawed fix, or a missed trap).
 
-A `drop` verdict receives `quality_score = 0` or is excluded from `sft.jsonl` and `dpo.jsonl`.
+A `drop` verdict receives `quality_score = 0` and is excluded from `sft.jsonl` and `dpo.jsonl`. Export also enforces a configurable quality floor (`--min-quality 4` by default in `scripts/run_pilot.py`), keeping accepted rows below 4/5 in `raw/` and `reviews/` for inspection rather than inside the training files.
 
 ## Human Calibration via GitHub Issues
 
