@@ -182,6 +182,22 @@ def _source_link(episode: dict[str, object]) -> str:
     return f"`{file_path}`"
 
 
+def _format_quality(verdict: dict[str, object]) -> str:
+    score = verdict.get("quality_score", "?")
+    bd = verdict.get("quality_breakdown")
+    if isinstance(bd, dict):
+        axes = [
+            ("evidence", bd.get("evidence_grounded")),
+            ("caller-first", bd.get("caller_first")),
+            ("minimal", bd.get("no_over_engineering")),
+            ("verified", bd.get("verified_check")),
+            ("contrast", bd.get("strong_contrast")),
+        ]
+        marks = " | ".join(f"{name} {'yes' if val else 'no'}" for name, val in axes)
+        return f"**{score}/5** ({marks})"
+    return f"**{score}/5** (legacy score, no breakdown)"
+
+
 def render_review_card(episode: dict[str, object], _seed: dict[str, object]) -> str:
     verdict = episode.get("verdict") or {}
     comparison = episode.get("comparison") or {}
@@ -193,11 +209,14 @@ def render_review_card(episode: dict[str, object], _seed: dict[str, object]) -> 
     is_keep = decision == "accept_keep_design"
     outcome = "Keep existing API" if is_keep else ("Recommend change" if decision == "accept_fix" else "Dropped")
     src_link = _source_link(episode)
+    quality_line = _format_quality(verdict)
 
     lines: list[str] = [
         f"# {seed_id}",
         "",
         f"Source: {src_link} (`{episode.get('license')}`) | Outcome: **{outcome}** | Defect found: `{comparison.get('defect_found')}`",
+        "",
+        f"Quality: {quality_line}",
         "",
         "## Does this training pair match your judgment?",
         "",
@@ -280,6 +299,7 @@ def rebuild_jsonl(out_dir: Path, seeds_dir: Path) -> Counter[str]:
                 "language": episode.get("language"),
                 "decision": decision,
                 "quality_score": verdict.get("quality_score"),
+                "quality_breakdown": verdict.get("quality_breakdown"),
             }
             sft_rows.append(
                 json.dumps(
@@ -355,14 +375,13 @@ def main() -> int:
     if args.limit > 0:
         pending = pending[: args.limit]
 
-    needs_mcp = args.prompt_name in ("episode.md", "python-episode.md", "js-episode.md")
     if args.repo:
         source_repo = Path(args.repo).resolve()
     elif "repo" in manifest:
         source_repo = (repo_root_self.parent / str(manifest["repo"])).resolve()
     else:
         source_repo = repo_root_self
-    if args.prompt_name == "episode.md" and not source_repo.is_dir():
+    if args.prompt_name == "episode.md" and manifest.get("language") == "rust" and not source_repo.is_dir():
         raise SystemExit(f"Source repository not found at {source_repo}. Pass --repo explicitly.")
 
     mcp_config = build_mcp_config(

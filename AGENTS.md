@@ -13,9 +13,10 @@ This repository builds compiler-verified API design training data (SFT and DPO) 
 ## Layout
 
 - `manifests/` - Pinned upstream repo URLs, commit SHAs, licenses, and seed lists.
-- `prompts/` - Runvil workspace (`runvil.toml`, `design-rules.md`, `fresh-reader.md`, `episode.md`, `cpp-review.md`). Keep prompt prose in Markdown child sections read via `prompt.section`, not inside Lua strings.
-- `scripts/` - Pure stdlib Python tools (`extract_seeds.py`, `extract_cpp_seeds.py`, `sandbox_mcp.py`, `run_pilot.py`).
-- `docker/` - Offline compiler sandbox Dockerfiles (`docker/rust-sandbox/Dockerfile`).
+- `prompts/` - Runvil workspace (`runvil.toml`, `design-rules.md`, `fresh-reader.md`, `episode.md`). All four languages share `episode.md` with per-language settings under `## Language Profiles`. Keep prompt prose in Markdown child sections read via `prompt.section`, not inside Lua strings.
+- `scripts/` - Pure stdlib Python tools (`extract_seeds.py`, `extract_cpp_seeds.py`, `extract_python_seeds.py`, `extract_js_seeds.py`, `sandbox_mcp.py`, `run_pilot.py`).
+- `docker/` - Offline compiler sandbox Dockerfiles (`rust-sandbox`, `python-sandbox`, `js-sandbox`).
+- `METHODOLOGY.md` - Episode protocol, provenance rules, and deterministic 5-axis quality rubric.
 
 ## Human Calibration via GitHub Issues
 
@@ -32,7 +33,7 @@ Use GitHub Issues to calibrate taste on small batches (roughly 10 to 150 cards) 
 
 A review card is written for a domain expert scanning a batch quickly, not as a pipeline debug log. Keep every card compact and readable in both raw Markdown and rendered preview:
 
-- Include a pinned GitHub link to the source file and commit, its license, a plain outcome label (`Keep existing API`, `Recommend change`, or `Dropped`), and a one-line compiler status.
+- Include a pinned GitHub link to the source file and commit, its license, a plain outcome label (`Keep existing API`, `Recommend change`, or `Dropped`), the `quality_score` with its 5-axis breakdown (`evidence`, `caller-first`, `minimal`, `verified`, `contrast`), and a one-line compiler status.
 - Put the clickable Yes / No grading checkboxes and a short `Why:` line near the top.
 - Show the task as three short bullets (`Routine`, `Failure`, `Change`), never as one dense paragraph or all-caps labels.
 - Show `Teach this (Winner)` and `Not this (Rejected)` with the short reason why it was rejected. Never truncate finding sentences with ellipses.
