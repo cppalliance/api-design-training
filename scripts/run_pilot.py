@@ -335,7 +335,8 @@ def _build_training_prompt(episode: dict[str, object], seed: dict[str, object]) 
 
 _JARGON_RE = re.compile(
     r"\b(gate_passed|gate_reason|not_a_patch|submit_verdict|record_fact|"
-    r"minimal_fix|keep_and_document|over_abstract_contrast|"
+    r"minimal_fix|keep_and_document|over_abstract_contrast|keep_design|"
+    r"verifier run|fix candidate|failed its gate|no patch|"
     r"original_compile_error_only|patched_compile_or_test_failed|"
     r"mcp_call_error|accept_fix|accept_keep_design)\b",
     re.I,
