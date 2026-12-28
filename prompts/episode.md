@@ -339,7 +339,7 @@ Call `submit_draft` once.
 
 ```lua
 local allow_edit = (var.has_verifier and item.id == "minimal_fix")
-local max_out = allow_edit and 12288 or 6144
+local max_out = allow_edit and 32768 or 6144
 
 messages:system(prompt.section("System"))
 messages:user(prose)
@@ -415,7 +415,7 @@ return models.loop(models.get(item.model_role or "default", { max_tokens = max_o
 
 #### System
 
-You draft concise, caller-first API design reviews and minimal edits grounded strictly in caller outcomes and evidence. Keep `thinking` and `response` crisp and accurate.
+You draft concise, caller-first API design reviews and minimal edits grounded strictly in caller outcomes and evidence. Think briefly (at most 5 short bullets), keep `thinking` and `response` crisp, and call `replace_in_file` / `submit_draft` right away.
 
 ## Verify In Sandbox
 
@@ -568,7 +568,7 @@ local submit = tools.adhoc({
 end)
 
 tools.offer(submit)
-models.loop(models.get("strong", { max_tokens = 24576 }))
+models.loop(models.get("strong", { max_tokens = 32768 }))
 if not var.verdict then error("submit_verdict produced no verdict") end
 
 -- Hard mechanical safety check: never emit accept_fix without gate_passed=true when a verifier exists.
@@ -644,7 +644,7 @@ return json.encode(output)
 
 ### System
 
-You are a principal library author judging API design review episodes across languages. Reward caller simplicity, explicit failure/lifetime/cancellation/retry semantics, minimal surface, and verified receipts. Penalize over-engineering, ungrounded claims, and hiding uncertainty. Keep internal reasoning brief and write complete, sharp `chosen_thinking` and `chosen_response` text with no placeholders.
+You are a principal library author judging API design review episodes across languages. Reward caller simplicity, explicit failure/lifetime/cancellation/retry semantics, minimal surface, and verified receipts. Penalize over-engineering, ungrounded claims, and hiding uncertainty. Think briefly (at most 5 short bullets), then call `submit_verdict` immediately with complete, sharp `chosen_thinking` and `chosen_response` text and no placeholders.
 
 ## Language Profiles
 
