@@ -367,7 +367,7 @@ local submit = tools.adhoc({
 end)
 
 tools.offer({ replace, submit })
-return models.loop(models.get("default", { max_tokens = 8192 }))
+return models.loop(models.get("default", { max_tokens = 12288 }))
 ```
 
 #### System
