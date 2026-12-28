@@ -193,29 +193,32 @@ var.shared_context = lib.fill(prompt.section("/Shared Context"), {
 })
 
 local probes = lib.parse_items(prompt.section("/Design Probes", "list").items)
+var.probes = probes
 local findings = json.array()
 for i, r in ipairs(tasks.fanout("RunProbe", probes)) do
   if r.ok and r.text and r.text ~= "" then
     local ok, decoded = pcall(json.decode, r.text)
     if ok and type(decoded) == "table" then
       for _, f in ipairs(decoded) do
-        f.probe = probes[i].name
+        if not f.probe then f.probe = probes[i].name end
         findings[#findings + 1] = f
       end
     end
   end
 end
 
+var.raw_findings = findings
+var.raw_findings_json = json.encode(findings)
 var.findings = findings
-var.findings_json = json.encode(findings)
+var.findings_json = var.raw_findings_json
 var.defect_found = (#findings > 0)
-store.write("findings.json", var.findings_json)
-log("probes complete: " .. tostring(#findings) .. " finding(s) across " .. tostring(#probes) .. " probes")
+store.write("raw_findings.json", var.raw_findings_json)
+log("probes complete: " .. tostring(#findings) .. " raw finding(s) across " .. tostring(#probes) .. " probes")
 ```
 
 ### RunProbe
 
-Inspect the supplied module, real callers, and blind reader predictions strictly through your offered tool. Record concrete caller-visible findings only (at most 2), or call `done` immediately if nothing applies.
+Run ONLY `{{item.name}}` on this pass against the supplied module, real callers, and blind reader predictions (ignore the other `report_*` tools — they are offered identically to preserve KV cache prefix). Record concrete caller-visible findings only (at most 2, never guess unseen bodies). Call `{{item.name}}` and `done` together in the same turn when you have findings, or call `done` immediately if nothing applies.
 
 ```lua
 local lib = require("/Lib")
@@ -223,24 +226,30 @@ messages:system(prompt.section("System"))
 messages:user(var.shared_context)
 messages:user(prose)
 
+-- Offer the exact same sorted toolset to every probe worker so the KV cache prefix matches from token 0.
 local found = json.array()
-local report = lib.tool(
-  item.name,
-  item.text .. " Record one concrete caller-visible finding with exact quoted source evidence.",
-  {
-    evidence = "Why the interface triggers this issue, naming the symbol and quoting the decisive line.",
-    line = "Approximate line number or symbol location.",
-  },
-  function(a)
-    found[#found + 1] = a
-    return "recorded"
-  end
-)
-local done = lib.tool("done", "Finish this probe cleanly with zero or more recorded findings.", {}, function()
+local toolset = {}
+for _, p in ipairs(var.probes) do
+  local probe_name = p.name
+  toolset[#toolset + 1] = lib.tool(
+    probe_name,
+    p.text .. " Record one concrete caller-visible finding with exact quoted source evidence.",
+    {
+      evidence = "Why the interface triggers this issue, naming the symbol and quoting the decisive line.",
+      line = "Approximate line number or symbol location.",
+    },
+    function(a)
+      a.probe = probe_name
+      found[#found + 1] = a
+      return "recorded"
+    end
+  )
+end
+toolset[#toolset + 1] = lib.tool("done", "Finish this probe cleanly with zero or more recorded findings.", {}, function()
   return "ok"
 end, { stop = true })
 
-tools.offer({ report, done })
+tools.offer(toolset)
 local ok, err = pcall(lib.loop_with_retry, "strong", 4096, 8192, 1)
 if not ok then
   log("probe " .. item.name .. " failed: " .. tostring(err))
@@ -250,7 +259,60 @@ return json.encode(found)
 
 #### System
 
-You run one focused API design probe. Prefer silence over speculation: call `done` immediately unless you can quote concrete evidence hurting a caller. Think briefly (at most 3 short bullets).
+You run one focused API design probe. Prefer silence over speculation: call `done` immediately unless you can quote concrete evidence hurting a caller. Never guess unseen implementation bodies. Think briefly (at most 3 short bullets).
+
+## Dedupe Findings
+
+Merge overlapping probe findings below into a clean, deduplicated list. Combine entries that describe the same root issue, while **preserving every single distinct fact, symbol, line number, and verbatim quote**. Call `keep_finding` once per distinct finding, then call `done` (call them together if convenient).
+
+**Raw probe findings**
+
+```json
+{{var.raw_findings_json}}
+```
+
+```lua
+local lib = require("/Lib")
+if #var.raw_findings > 1 then
+  local deduped = json.array()
+  messages:system(prompt.section("System"))
+  messages:user(prose)
+  local keep = lib.tool(
+    "keep_finding",
+    "Keep one distinct, deduplicated finding. When merging overlapping entries, preserve every distinct fact, symbol, line number, and verbatim quote.",
+    {
+      probes = "Comma-separated probe names merged into this finding.",
+      evidence = "Merged factual evidence preserving every distinct detail and verbatim source quote.",
+      line = "Line numbers or symbol locations.",
+    },
+    function(a)
+      deduped[#deduped + 1] = a
+      return "kept #" .. tostring(#deduped)
+    end
+  )
+  local done = lib.tool("done", "Finish deduplicating findings after calling keep_finding at least once.", {}, function()
+    if #deduped == 0 then
+      return nil, "call keep_finding for each distinct finding before calling done"
+    end
+    return "ok"
+  end, { stop = true })
+  tools.offer({ keep, done })
+  local ok, err = pcall(lib.loop_with_retry, "strong", 4096, 8192, 1)
+  if ok and #deduped > 0 then
+    var.findings = deduped
+    var.findings_json = json.encode(deduped)
+    log("deduped " .. tostring(#var.raw_findings) .. " raw findings -> " .. tostring(#deduped) .. " distinct finding(s)")
+  else
+    log("dedupe skipped or empty (" .. tostring(err) .. "); keeping raw findings")
+  end
+end
+var.defect_found = (#var.findings > 0)
+store.write("findings.json", var.findings_json)
+```
+
+### System
+
+You deduplicate overlapping API design findings strictly from the JSON supplied. Never invent new claims and never drop any distinct fact, symbol, error code, or verbatim quote when merging.
 
 ## Draft Candidates
 
@@ -413,6 +475,11 @@ local summary = json.array()
 local by_id = {}
 for _, d in ipairs(var.verified_drafts) do
   by_id[d.strategy_id] = d
+  -- Strip internal debug `raw` error text before handing receipts to the Judge or Writer.
+  local clean_receipt = {}
+  for k, v in pairs(d.receipt or {}) do
+    if k ~= "raw" then clean_receipt[k] = v end
+  end
   summary[#summary + 1] = {
     strategy_id = d.strategy_id,
     kind = d.kind,
@@ -420,7 +487,7 @@ for _, d in ipairs(var.verified_drafts) do
     thinking = d.thinking or "",
     response = d.response or "",
     test_name = d.test_name or "",
-    receipt = d.receipt,
+    receipt = clean_receipt,
   }
 end
 var.drafts_summary_json = json.encode(summary)
@@ -487,7 +554,11 @@ if var.has_verifier and var.verdict.decision == "accept_fix" and not (chosen and
 end
 var.decision_label = var.verdict.decision
 var.chosen_draft_response = (chosen and type(chosen.response) == "string") and chosen.response or ""
-var.chosen_receipt_json = json.encode((chosen and chosen.receipt) or {})
+local clean_chosen_receipt = {}
+for k, v in pairs((chosen and chosen.receipt) or {}) do
+  if k ~= "raw" then clean_chosen_receipt[k] = v end
+end
+var.chosen_receipt_json = json.encode(clean_chosen_receipt)
 ```
 
 ### System
