@@ -341,7 +341,7 @@ def main() -> int:
     parser.add_argument("--docker-image", default="adt-rust-sandbox:latest")
     parser.add_argument("--cache-volume", default="adt-cargo-cache")
     parser.add_argument("--limit", type=int, default=0, help="Process at most N pending seeds (0 = all).")
-    parser.add_argument("--jobs", type=int, default=2, help="Number of episodes to run concurrently (default: 2).")
+    parser.add_argument("--jobs", type=int, default=8, help="Number of episodes to run concurrently (default: 8).")
     parser.add_argument("--timeout", type=int, default=1200, help="Per-episode wall-clock timeout in seconds.")
     parser.add_argument("--force", action="store_true", help="Re-run seeds that already have raw output.")
     args = parser.parse_args()
