@@ -165,6 +165,13 @@ whose first language may not be English.
   bugs the others missed (union **5/12 caught, 1/12 false positive = 83%
   precision**).
 
+- **Focus context on the function or hunk, not whole files.** On paired
+  pre-fix vs post-fix commits across all 6 languages, comparing two full files
+  scored **5/13 (38.5%, 15 errors)**, while comparing focused `±12`-line hunks
+  jumped to **11/12 (91.7%, 0 errors)**. General yes/no probes describe API
+  properties (`net = -4` on 2-line bug diffs), so pair them with focused
+  context and sandbox tests for bug detection.
+
 **How we keep outputs honest and aligned**
 
 - **Blind first.** Fresh readers never see private code, tests, or history.
