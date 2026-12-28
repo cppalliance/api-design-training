@@ -175,6 +175,10 @@ whose first language may not be English.
   properties (`net = -4` on 2-line bug diffs), so pair them with focused
   context and sandbox tests for bug detection.
 
+- **Gate finished cards with 3 parallel blind card-following checks.** On
+  our v2 Rust card, 1 of 3 strict `small` (`effort = "low"`) checks caught
+  the exact ownership contradiction a frontier reviewer caught (37s total).
+
 **How we keep outputs honest and aligned**
 
 - **Blind first.** Fresh readers never see private code, tests, or history.
@@ -232,7 +236,8 @@ read, compare, and tune.
   call `submit_verdict`.
 * Never choose `accept_fix` when a verifier ran unless `gate_passed: true`.
 * Never reject a good design just because a draft patch hit a compile or
-  harness error; judge on caller merits.
+  harness error; write `rejected_reason` in plain English (no raw
+  `gate_reason` slugs).
 
 ### Writer
 
@@ -823,7 +828,9 @@ if var.has_verifier and var.verdict.decision == "accept_fix"
     .. (var.verdict.judge_notes or "")
 end
 
-var.decision_label = var.verdict.decision
+var.decision_label = (var.verdict.decision == "accept_fix")
+  and "Recommend change"
+  or ((var.verdict.decision == "accept_keep_design") and "Keep existing API" or "Dropped")
 var.chosen_draft_response = (chosen and chosen.response) or ""
 var.chosen_receipt_json = json.encode(
   lib.clean_receipt(chosen and chosen.receipt)
