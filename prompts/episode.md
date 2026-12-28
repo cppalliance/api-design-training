@@ -75,7 +75,7 @@ whose first language may not be English.
    alone.
 2. `Blind Readers` run two separate models with no access to the private
    implementation, so every guess is recorded honestly before looking inside.
-3. `Probe Findings` fans out 10 neutral single-clause checks from the API
+3. `Probe Findings` fans out 11 neutral single-clause checks from the API
    design rulebook over the code, callers, and blind guesses. Only `yes`
    answers move forward, and `Dedupe Findings` merges repeats while keeping
    every distinct fact and quote.
@@ -126,6 +126,12 @@ whose first language may not be English.
 - **Recover from length limits instead of losing episodes.** Retry
   `empty_reply` and `malformed_response` with a short nudge telling the model
   whether it ran out of reasoning space or truncated a tool call.
+
+- **Split double-clause probes and keep `P6` scoped to inline copies.** In
+  our 12-seed, 6-language follow-up, splitting `P2` into error-reporting and
+  mutation checks hit **0 flips** and **17% `yes`**, `P4` narrowed to public
+  constructors/factories dropped from **92% to 67% `yes` (12/12 verbatim)**,
+  and inline-only `P6` dropped from **96% to 58% `yes`**.
 
 **How we keep outputs honest and aligned**
 
@@ -203,19 +209,21 @@ tool schema and context prefix. No probe names are shown to the model.
 
 1. Does the common caller action require following multiple steps in a
    specific order?
-2. Do two public overloads or branches under one name have different failure
-   or mutation contracts?
-3. Is the unsafe call shorter to write than the safe call?
-4. Can a caller construct an invalid state without an immediate check or
-   error?
-5. Can bad input pass past the public entry point without a check or error?
-6. Is one rule or policy reimplemented inline in more than one place (not just
+2. Do two public overloads with the same name report errors differently
+   (for example, throwing vs returning)?
+3. Do two public methods or overloads with the same name differ in whether
+   they mutate the receiver or argument?
+4. Is the unsafe call shorter to write than the safe call?
+5. Does any public constructor or factory store caller input without checking
+   its invariants first?
+6. Can bad input pass past the public entry point without a check or error?
+7. Is one rule or policy reimplemented inline in more than one place (not just
    calling a shared helper)?
-7. Does a result force the caller to convert or unwrap it before the next
+8. Does a result force the caller to convert or unwrap it before the next
    call?
-8. Does this excerpt leave unclear what stays usable after failure or close?
-9. Does checking or reading the object mutate or cache state seen later?
-10. Does keeping a returned value past the current expression break validity?
+9. Does this excerpt leave unclear what stays usable after failure or close?
+10. Does checking or reading the object mutate or cache state seen later?
+11. Does keeping a returned value past the current expression break validity?
 
 ## Language Profiles
 
