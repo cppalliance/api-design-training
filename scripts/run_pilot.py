@@ -90,6 +90,8 @@ def write_run_meta(
             "python": "adt-python-sandbox:latest",
             "javascript": "adt-js-sandbox:latest",
             "cpp": "adt-cpp-sandbox:latest",
+            "c": "adt-cpp-sandbox:latest",
+            "go": "adt-go-sandbox:latest",
         },
         "yield": {
             "decisions": dict(stats),
@@ -143,6 +145,7 @@ def build_mcp_config(
         "ADT_PYTHON_DOCKER_IMAGE": python_docker_image,
         "ADT_JS_DOCKER_IMAGE": js_docker_image,
         "ADT_CPP_DOCKER_IMAGE": cpp_docker_image,
+        "ADT_GO_DOCKER_IMAGE": "adt-go-sandbox:latest",
     }
     if cache_repos_dir is not None:
         child_env["ADT_CACHE_REPOS_DIR"] = str(cache_repos_dir.resolve())

@@ -847,6 +847,158 @@ def verify_cpp_patch(arguments: dict[str, object]) -> dict[str, object]:
     }
 
 
+def verify_c_patch(arguments: dict[str, object]) -> dict[str, object]:
+    """Verify a C11 patch offline via Clang + lld + ASan/UBSan in adt-cpp-sandbox."""
+    seed_id = str(arguments.get("seed_id", "")).strip()
+    modified_content = str(arguments.get("modified_content", ""))
+    test_code = str(arguments.get("test_code", ""))
+    if not seed_id or not modified_content or not test_code:
+        return {"ok": False, "gate_passed": False, "gate_reason": "missing_required_arguments"}
+
+    seeds_dir = env_path("ADT_SEEDS_DIR")
+    cache_repos = env_path("ADT_CACHE_REPOS_DIR")
+    image = os.environ.get("ADT_CPP_DOCKER_IMAGE", "adt-cpp-sandbox:latest")
+    if seeds_dir is None or cache_repos is None:
+        return {"ok": False, "gate_passed": False, "gate_reason": "sandbox_env_not_configured"}
+
+    seed_file = seeds_dir / f"{seed_id}.json"
+    if not seed_file.is_file():
+        return {"ok": False, "gate_passed": False, "gate_reason": f"unknown_seed:{seed_id}"}
+    seed = json.loads(seed_file.read_text(encoding="utf-8"))
+    repo_dir = cache_repos / str(seed.get("repo", ""))
+    file_path = str(seed.get("file_path", ""))
+    sources = [str(s) for s in (seed.get("sources") or [])]
+    if not repo_dir.is_dir() or not file_path:
+        return {"ok": False, "gate_passed": False, "gate_reason": "missing_cached_c_repo"}
+
+    # Split combined header/source bundle if modified_content kept our marker.
+    marker = re.compile(r"\n/\* ===== ([^*]+?) ===== \*/\n")
+    original_hdr = (repo_dir / file_path).read_text(encoding="utf-8", errors="replace")
+
+    def run_variant(patched: bool) -> tuple[bool, int, str]:
+        with tempfile.TemporaryDirectory(prefix="adt-c-") as tmp:
+            work = Path(tmp)
+            shutil.copytree(repo_dir, work, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
+            if patched:
+                parts = marker.split(modified_content)
+                (work / file_path).write_text(parts[0], encoding="utf-8")
+                for idx in range(1, len(parts) - 1, 2):
+                    src_name, src_body = parts[idx].strip(), parts[idx + 1]
+                    if src_name and "truncated for seed budget" not in src_body:
+                        (work / src_name).write_text(src_body, encoding="utf-8")
+            (work / "_adt_test.c").write_text(test_code, encoding="utf-8")
+            src_args = " ".join(sources)
+            cmd = (
+                f"clang -std=c11 -O0 -g -fuse-ld=lld -fsanitize=address,undefined "
+                f"-I/work _adt_test.c {src_args} -lm -o /tmp/adt_c_bin && /tmp/adt_c_bin"
+            )
+            proc = subprocess.run(
+                [
+                    "docker", "run", "--rm", "--network=none",
+                    "-v", f"{work.resolve()}:/work",
+                    image, "sh", "-c", cmd,
+                ],
+                capture_output=True, text=True, errors="replace", timeout=120,
+            )
+            out = (proc.stdout + "\n" + proc.stderr).strip()
+            compiled = proc.returncode == 0 or "adt_c_bin" not in out or "error:" not in out
+            return compiled, proc.returncode, out
+
+    orig_compiled, orig_rc, orig_out = run_variant(False)
+    patch_compiled, patch_rc, patch_out = run_variant(True)
+    lines_changed = count_lines_changed(original_hdr, marker.split(modified_content)[0])
+    gate_passed = (orig_compiled and orig_rc != 0 and patch_compiled and patch_rc == 0)
+    if not orig_compiled:
+        reason = "original_did_not_compile"
+    elif orig_rc == 0:
+        reason = "original_test_did_not_fail"
+    elif not patch_compiled:
+        reason = "patched_did_not_compile"
+    elif patch_rc != 0:
+        reason = "patched_test_failed"
+    else:
+        reason = "fail_before_pass_after_no_regression"
+    return {
+        "ok": True,
+        "gate_passed": gate_passed,
+        "gate_reason": reason,
+        "lines_changed": lines_changed,
+        "original_test_failed": orig_rc != 0,
+        "patched_test_passed": patch_rc == 0,
+        "original_excerpt": truncate(orig_out),
+        "patched_excerpt": truncate(patch_out),
+    }
+
+
+def verify_go_patch(arguments: dict[str, object]) -> dict[str, object]:
+    """Verify a Go patch offline via go test in adt-go-sandbox."""
+    seed_id = str(arguments.get("seed_id", "")).strip()
+    modified_content = str(arguments.get("modified_content", ""))
+    test_code = str(arguments.get("test_code", ""))
+    if not seed_id or not modified_content or not test_code:
+        return {"ok": False, "gate_passed": False, "gate_reason": "missing_required_arguments"}
+
+    seeds_dir = env_path("ADT_SEEDS_DIR")
+    cache_repos = env_path("ADT_CACHE_REPOS_DIR")
+    image = os.environ.get("ADT_GO_DOCKER_IMAGE", "adt-go-sandbox:latest")
+    if seeds_dir is None or cache_repos is None:
+        return {"ok": False, "gate_passed": False, "gate_reason": "sandbox_env_not_configured"}
+
+    seed_file = seeds_dir / f"{seed_id}.json"
+    if not seed_file.is_file():
+        return {"ok": False, "gate_passed": False, "gate_reason": f"unknown_seed:{seed_id}"}
+    seed = json.loads(seed_file.read_text(encoding="utf-8"))
+    repo_dir = cache_repos / str(seed.get("repo", ""))
+    file_path = str(seed.get("file_path", ""))
+    if not repo_dir.is_dir() or not file_path:
+        return {"ok": False, "gate_passed": False, "gate_reason": "missing_cached_go_repo"}
+    original_src = (repo_dir / file_path).read_text(encoding="utf-8", errors="replace")
+
+    def run_variant(patched: bool, run_all: bool = False) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory(prefix="adt-go-") as tmp:
+            work = Path(tmp)
+            shutil.copytree(repo_dir, work, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
+            if patched:
+                (work / file_path).write_text(modified_content, encoding="utf-8")
+            (work / "adt_verify_test.go").write_text(test_code, encoding="utf-8")
+            go_cmd = "go test -count=1 ./..." if run_all else "go test -v -count=1 -run '^TestADT' ."
+            proc = subprocess.run(
+                [
+                    "docker", "run", "--rm", "--network=none",
+                    "-v", f"{work.resolve()}:/work",
+                    "-e", "HOME=/tmp",
+                    image, "sh", "-c", go_cmd,
+                ],
+                capture_output=True, text=True, errors="replace", timeout=120,
+            )
+            return proc.returncode, (proc.stdout + "\n" + proc.stderr).strip()
+
+    orig_rc, orig_out = run_variant(False)
+    patch_rc, patch_out = run_variant(True)
+    exist_rc, exist_out = (run_variant(True, run_all=True) if patch_rc == 0 else (1, ""))
+    lines_changed = count_lines_changed(original_src, modified_content)
+    gate_passed = (orig_rc != 0 and patch_rc == 0 and exist_rc == 0)
+    if orig_rc == 0:
+        reason = "original_test_did_not_fail"
+    elif patch_rc != 0:
+        reason = "patched_test_failed"
+    elif exist_rc != 0:
+        reason = "existing_tests_failed"
+    else:
+        reason = "fail_before_pass_after_no_regression"
+    return {
+        "ok": True,
+        "gate_passed": gate_passed,
+        "gate_reason": reason,
+        "lines_changed": lines_changed,
+        "original_test_failed": orig_rc != 0,
+        "patched_test_passed": patch_rc == 0,
+        "existing_tests_passed": exist_rc == 0,
+        "original_excerpt": truncate(orig_out),
+        "patched_excerpt": truncate(patch_out if exist_rc == 0 else exist_out),
+    }
+
+
 def send_json(obj: dict[str, object]) -> None:
     sys.stdout.write(json.dumps(obj) + "\n")
     sys.stdout.flush()
@@ -963,6 +1115,42 @@ def handle_request(req: dict[str, object]) -> None:
                                 "additionalProperties": False,
                             },
                         },
+                        {
+                            "name": "verify_c_patch",
+                            "description": (
+                                "Verify a candidate C11 patch inside an offline Docker Clang + lld container with ASan/UBSan. "
+                                "Runs fail-before and pass-after against the pinned repository sources."
+                            ),
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "seed_id": {"type": "string"},
+                                    "modified_content": {"type": "string"},
+                                    "test_code": {"type": "string"},
+                                    "test_name": {"type": "string"},
+                                },
+                                "required": ["seed_id", "modified_content", "test_code"],
+                                "additionalProperties": False,
+                            },
+                        },
+                        {
+                            "name": "verify_go_patch",
+                            "description": (
+                                "Verify a candidate Go patch inside an offline Docker Go 1.24 container. "
+                                "Runs TestADT fail-before, pass-after, and full go test ./... regression checks."
+                            ),
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "seed_id": {"type": "string"},
+                                    "modified_content": {"type": "string"},
+                                    "test_code": {"type": "string"},
+                                    "test_name": {"type": "string"},
+                                },
+                                "required": ["seed_id", "modified_content", "test_code"],
+                                "additionalProperties": False,
+                            },
+                        },
                     ]
                 },
             }
@@ -980,6 +1168,10 @@ def handle_request(req: dict[str, object]) -> None:
             result = verify_js_patch(arguments)
         elif name == "verify_cpp_patch" and isinstance(arguments, dict):
             result = verify_cpp_patch(arguments)
+        elif name == "verify_c_patch" and isinstance(arguments, dict):
+            result = verify_c_patch(arguments)
+        elif name == "verify_go_patch" and isinstance(arguments, dict):
+            result = verify_go_patch(arguments)
         else:
             send_json(
                 {

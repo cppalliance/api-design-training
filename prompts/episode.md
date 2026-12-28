@@ -29,7 +29,7 @@ args:
       type: string
     language:
       type: string
-      enum: [rust, python, javascript, cpp]
+      enum: [rust, python, javascript, cpp, c, go]
     module_format:
       type: string
       default: ""
@@ -182,6 +182,13 @@ test rules passed to `minimal_fix`. For `keep_design`, leave `test_code` and
   `0` on success, compiled offline with `clang++ -std=c++20 -fuse-ld=lld
   -fsanitize=address,undefined` against Boost 1.93.0. Fail on the original by
   assertion, exception, or sanitizer error.
+- `c` (`verify_c_patch`): Complete C11 program with `int main(void)` returning
+  `0` on success, compiled offline with `clang -std=c11 -O0 -fuse-ld=lld
+  -fsanitize=address,undefined`. Fail on the original by assertion, exit code,
+  or sanitizer error.
+- `go` (`verify_go_patch`): Go test file defining one or more `func TestADT...`
+  functions in the package, run offline with `go test`. Fail on the original
+  by assertion or runtime error (not a missing-symbol compile error).
 
 ## Shared Context
 

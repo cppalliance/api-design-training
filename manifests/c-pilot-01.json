@@ -1,0 +1,39 @@
+{
+  "name": "c-pilot-01",
+  "language": "c",
+  "repos": {
+    "cjson": {
+      "url": "https://github.com/DaveGamble/cJSON",
+      "commit": "6d9f2443ab071f86e5d9b43025a40929ec41c46c",
+      "license": "MIT"
+    },
+    "sds": {
+      "url": "https://github.com/antirez/sds",
+      "commit": "5347739b1581fcba74fd5cab1fc21d2aef317d71",
+      "license": "BSD-2-Clause"
+    }
+  },
+  "seeds": [
+    {
+      "seed_id": "cjson-core",
+      "repo": "cjson",
+      "file_path": "cJSON.h",
+      "sources": ["cJSON.c"],
+      "companions": []
+    },
+    {
+      "seed_id": "cjson-utils",
+      "repo": "cjson",
+      "file_path": "cJSON_Utils.h",
+      "sources": ["cJSON.c", "cJSON_Utils.c"],
+      "companions": ["cJSON.h"]
+    },
+    {
+      "seed_id": "sds-core",
+      "repo": "sds",
+      "file_path": "sds.h",
+      "sources": ["sds.c"],
+      "companions": ["sdsalloc.h"]
+    }
+  ]
+}

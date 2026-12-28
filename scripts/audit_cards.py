@@ -43,6 +43,8 @@ def infer_language(card_path: Path) -> str:
         ("js", "javascript"),
         ("rust", "rust"),
         ("cpp", "cpp"),
+        ("c-", "c"),
+        ("go", "go"),
     ):
         if parent.startswith(prefix):
             return lang

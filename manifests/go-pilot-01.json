@@ -1,0 +1,24 @@
+{
+  "name": "go-pilot-01",
+  "language": "go",
+  "repos": {
+    "chi": {
+      "url": "https://github.com/go-chi/chi",
+      "commit": "7a71d40988a63728d8a700c0667325ed29fd3933",
+      "license": "MIT"
+    },
+    "pflag": {
+      "url": "https://github.com/spf13/pflag",
+      "commit": "c8d525cb9144373a677525fb0bdd682f438bf746",
+      "license": "BSD-3-Clause"
+    }
+  },
+  "seeds": [
+    { "seed_id": "chi-mux", "repo": "chi", "file_path": "mux.go" },
+    { "seed_id": "chi-context", "repo": "chi", "file_path": "context.go" },
+    { "seed_id": "chi-chain", "repo": "chi", "file_path": "chain.go" },
+    { "seed_id": "pflag-errors", "repo": "pflag", "file_path": "errors.go" },
+    { "seed_id": "pflag-string-slice", "repo": "pflag", "file_path": "string_slice.go" },
+    { "seed_id": "pflag-duration", "repo": "pflag", "file_path": "duration.go" }
+  ]
+}
