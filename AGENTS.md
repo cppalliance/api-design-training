@@ -34,7 +34,8 @@ Use GitHub Issues to calibrate taste on small batches (roughly 10 to 150 cards) 
 A review card is written for a domain expert scanning a batch quickly, not as a pipeline debug log. Keep every card compact and readable in both raw Markdown and rendered preview:
 
 - Include a pinned GitHub link to the source file and commit, its license, a plain outcome label (`Keep existing API`, `Recommend change`, or `Dropped`), the `quality_score` with its 5-axis breakdown (`evidence`, `caller-first`, `minimal`, `verified`, `contrast`), and a one-line compiler status.
-- Put the clickable Yes / No grading checkboxes and a short `Why:` line near the top.
+- Open with a one-line **How to review** instruction telling a first-time reviewer what to read, compare, and tick.
+- Put **Your verdict** checkboxes at the **bottom** (right where the reader finishes comparing), with a short plain-English explanation of what each choice means (`Yes, keep this pair`, `No, wrong or broken`, `No, bad tradeoff`, `No, bad task`) and a `Notes:` line.
 - Show the task as three short bullets (`Routine`, `Failure`, `Change`), never as one dense paragraph or all-caps labels.
 - Show `Teach this (Winner)` and `Not this (Rejected)` with the short reason why it was rejected. Never truncate finding sentences with ellipses.
 - Omit internal enum names, raw pasted headers, duplicate judge notes, and blind-reader transcripts from the card itself; link to the sibling `../raw/<seed_id>.json` file for full audit details.

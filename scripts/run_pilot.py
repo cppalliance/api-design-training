@@ -203,7 +203,6 @@ def _format_quality(verdict: dict[str, object]) -> str:
 
 def render_review_card(episode: dict[str, object], _seed: dict[str, object]) -> str:
     verdict = episode.get("verdict") or {}
-    comparison = episode.get("comparison") or {}
     task = episode.get("task") or {}
     drafts = episode.get("drafts") or []
 
@@ -217,19 +216,11 @@ def render_review_card(episode: dict[str, object], _seed: dict[str, object]) -> 
     lines: list[str] = [
         f"# {seed_id}",
         "",
-        f"Source: {src_link} (`{episode.get('license')}`) | Outcome: **{outcome}** | Defect found: `{comparison.get('defect_found')}`",
+        f"Source: {src_link} (`{episode.get('license')}`) | Outcome: **{outcome}** | Quality: {quality_line}",
         "",
-        f"Quality: {quality_line}",
+        "> **How to review (about 1 minute):** Read **Task**, then compare **Winner** against **Rejected**. Scroll to **Your verdict** at the bottom, check one box, and leave a short note if you pick **No**.",
         "",
-        "## Does this training pair match your judgment?",
-        "",
-        "- [ ] **Yes** — teach the model this answer over the rejected one",
-        "- [ ] **No** — bad technical claim or broken example",
-        "- [ ] **No** — over-engineered, nitpicky, or wrong tradeoff",
-        "- [ ] **No** — question/task is unfair or unclear",
-        "- **Why:**",
-        "",
-        "## What the caller was asked",
+        "## Task",
         "",
         f"- **Routine:** {_table_cell(task.get('routine_task', ''), 0)}",
         f"- **Failure:** {_table_cell(task.get('failure_scenario', ''), 0)}",
@@ -251,29 +242,39 @@ def render_review_card(episode: dict[str, object], _seed: dict[str, object]) -> 
             extras.append(f"allocs={receipt['alloc_count']} ({receipt.get('alloc_bytes', '?')}B)")
         extra_str = (", " + ", ".join(extras)) if extras else ""
         lines += [
-            f"**Compiler check on winner:** `gate_passed={receipt.get('gate_passed')}` (`{receipt.get('gate_reason')}`, `lines_changed={receipt.get('lines_changed', '-')}`{extra_str})",
+            f"**Automated check on Winner:** `gate_passed={receipt.get('gate_passed')}` (`{receipt.get('gate_reason')}`, `lines_changed={receipt.get('lines_changed', '-')}`{extra_str})",
             "",
         ]
     elif episode.get("compiled_verified") is False:
         lines += [
-            "**Compiler check:** Not compiled yet (review evidence only).",
+            "**Automated check:** Review-only (not compiled).",
             "",
         ]
 
     lines += [
-        "## Teach this (Winner)",
+        "## Winner (teach this)",
         "",
         _clean_text(verdict.get("chosen_response", "")),
         "",
-        "## Not this (Rejected)",
+        "## Rejected (do not teach this)",
         "",
         f"**Why rejected:** {_clean_text(verdict.get('rejected_reason', ''))}",
         "",
         _clean_text(verdict.get("dpo_rejected", "(none emitted)")),
         "",
+        "## Your verdict",
+        "",
+        "Check **one** box, add a quick note if you pick **No**, and close this issue when done:",
+        "",
+        "- [ ] **Yes, keep this pair** — Winner is accurate, simpler for callers, and clearly better than Rejected.",
+        "- [ ] **No, wrong or broken** — a technical claim, code snippet, or test in Winner is inaccurate.",
+        "- [ ] **No, bad tradeoff** — Winner over-engineers, nitpicks style, or makes the wrong call over Rejected.",
+        "- [ ] **No, bad task** — the task itself is unfair, ambiguous, or unrelated to how the API is used.",
+        "- **Notes:**",
+        "",
         "---",
         "",
-        f"Full audit data (blind readers, header snapshot, working notes): `../raw/{seed_id}.json`",
+        f"Audit log (blind readers, source snapshot, working notes): `../raw/{seed_id}.json`",
         "",
     ]
     return "\n".join(lines)
