@@ -714,8 +714,8 @@ local record_fact = lib.tool(
   "record_fact",
   "Record one verified fact with an optional verbatim source quote.",
   {
-    sentence = "One plain-English factual sentence.",
-    quote = "Verbatim 1-to-5-line quote from source/callers, or empty string.",
+    sentence = "Plain factual sentence (no internal strategy names).",
+    quote = "Verbatim 1-to-5-line source/caller quote, or empty string.",
   },
   function(a)
     facts[#facts + 1] = a
