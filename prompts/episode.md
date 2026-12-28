@@ -665,9 +665,11 @@ verify_js_patch
 
 #### Verifier
 
-none
+verify_cpp_patch
 
 #### Test Rules
 
-- This language is currently review-only (no automated compiler sandbox runs). Do NOT call `replace_in_file`.
-- Put a small self-contained C++20 verification or compile-fail snippet inside `test_code` (and its name in `test_name`) when proposing a fix, and note clearly in `response` that it is uncompiled review evidence.
+- When `minimal_fix` submits `kind="fix"`, apply targeted edits with `replace_in_file` (do NOT rewrite the whole file).
+- `test_code` must be a complete C++20 program with `int main()` returning `0` on success (compiled with `clang++ -std=c++20 -fuse-ld=lld -fsanitize=address,undefined` against Boost 1.93.0 offline under `--network=none`).
+- Write `test_code` so it compiles against BOTH the original header and your modified header and fails on the original via assertion, exception, or sanitizer error (not a missing-symbol compile error).
+- When `kind` is `"keep_design"`, skip `replace_in_file` and set `test_code` and `test_name` to `""`.

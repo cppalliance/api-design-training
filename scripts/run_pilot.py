@@ -87,6 +87,7 @@ def write_run_meta(
             "rust": docker_image,
             "python": "adt-python-sandbox:latest",
             "javascript": "adt-js-sandbox:latest",
+            "cpp": "adt-cpp-sandbox:latest",
         },
         "yield": {
             "decisions": dict(stats),
@@ -130,6 +131,7 @@ def build_mcp_config(
     cache_repos_dir: Path | None = None,
     python_docker_image: str = "adt-python-sandbox:latest",
     js_docker_image: str = "adt-js-sandbox:latest",
+    cpp_docker_image: str = "adt-cpp-sandbox:latest",
 ) -> dict[str, object]:
     child_env: dict[str, str] = {
         "ADT_SEEDS_DIR": str(seeds_dir.resolve()),
@@ -138,6 +140,7 @@ def build_mcp_config(
         "ADT_CARGO_CACHE_VOLUME": cache_volume,
         "ADT_PYTHON_DOCKER_IMAGE": python_docker_image,
         "ADT_JS_DOCKER_IMAGE": js_docker_image,
+        "ADT_CPP_DOCKER_IMAGE": cpp_docker_image,
     }
     if cache_repos_dir is not None:
         child_env["ADT_CACHE_REPOS_DIR"] = str(cache_repos_dir.resolve())
@@ -239,8 +242,16 @@ def render_review_card(episode: dict[str, object], _seed: dict[str, object]) -> 
     chosen_draft = next((d for d in drafts if d.get("strategy_id") == chosen_id), None)
     receipt = (chosen_draft or {}).get("receipt") or {}
     if receipt.get("ok") is not None and receipt.get("gate_reason") != "not_a_patch":
+        extras = []
+        if receipt.get("caller_compile_s") is not None:
+            extras.append(f"compile={receipt['caller_compile_s']}s")
+        if receipt.get("preprocessed_kb") is not None:
+            extras.append(f"tu={receipt['preprocessed_kb']}KB")
+        if receipt.get("alloc_count") is not None:
+            extras.append(f"allocs={receipt['alloc_count']} ({receipt.get('alloc_bytes', '?')}B)")
+        extra_str = (", " + ", ".join(extras)) if extras else ""
         lines += [
-            f"**Compiler check on winner:** `gate_passed={receipt.get('gate_passed')}` (`{receipt.get('gate_reason')}`, `lines_changed={receipt.get('lines_changed', '-')}`)",
+            f"**Compiler check on winner:** `gate_passed={receipt.get('gate_passed')}` (`{receipt.get('gate_reason')}`, `lines_changed={receipt.get('lines_changed', '-')}`{extra_str})",
             "",
         ]
     elif episode.get("compiled_verified") is False:

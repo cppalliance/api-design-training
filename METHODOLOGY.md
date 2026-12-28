@@ -29,7 +29,7 @@ All four languages run through one unified Runvil orchestrator (`prompts/episode
    - Rust (`verify_rust_patch`): `cargo test` in `adt-rust-sandbox:latest` with reusable per-crate target volumes.
    - Python (`verify_python_patch`): `pytest` in `adt-python-sandbox:latest` (synthesizing build-generated `_version.py` only inside temp snapshots).
    - JavaScript (`verify_js_patch`): `node --test` (`.mjs` for ESM, `.cjs` for CJS) and `node --check` in `adt-js-sandbox:latest`.
-   - C++ (`cpp`): currently review-only (`compiled_verified: false`) until a Boost Docker compile and allocation-probe harness is enabled.
+   - C++ (`verify_cpp_patch`): `clang++ -std=c++20 -fuse-ld=lld -O0 -fsanitize=address,undefined` against Boost 1.93.0 in `adt-cpp-sandbox:latest`, recording fail-before, pass-after, compile time, preprocessed TU size (`-E`), and exact `operator new` allocation counts and bytes.
    - Every executed fix candidate must pass three hard gates: fail on the unmodified module by assertion, panic, or runtime exception (not a missing-symbol compile or import error); pass on the patched module; and keep existing checks green.
 6. **Judge And Emit (`strong` model):** Select `accept_fix`, `accept_keep_design`, or `drop`, produce working analysis (`chosen_thinking`), Step 4 report (`chosen_response`), and contrasting `dpo_rejected`. A mechanical Lua guard blocks `accept_fix` unless the chosen candidate has `gate_passed: true`, and rejects `PLACEHOLDER` or stub outputs.
 
@@ -40,7 +40,7 @@ Earlier pilots used an unconstrained 1 to 5 judge integer, which clustered near 
 - **`evidence_grounded` (0 or 1):** Every consequential claim cites real source locations and matches the actual implementation and callers, with zero invented behavior.
 - **`caller_first` (0 or 1):** Analysis follows Steps 1 through 4 cleanly, states what stays unchanged (including incidental behavior left unpromised), and lists open questions needing evidence.
 - **`no_over_engineering` (0 or 1):** The winning design adds only what the concrete caller task requires, avoiding speculative wrappers, traits, classes, or unnecessary surface.
-- **`verified_check` (0 or 1, computed mechanically in Lua):** Set to `1` only when an automated offline check backs the verdict: `gate_passed: true` for `accept_fix`, or a sandbox-backed `accept_keep_design` episode with zero claimed code changes. Review-only episodes without a compiler harness (currently C++) receive `0` here and cap at 4/5 until compiled verification is added.
+- **`verified_check` (0 or 1, computed mechanically in Lua):** Set to `1` only when an automated offline check backs the verdict: `gate_passed: true` for `accept_fix`, or a sandbox-backed `accept_keep_design` episode with zero claimed code changes. All four languages (`rust`, `python`, `javascript`, `cpp`) now run automated offline Docker sandboxes.
 - **`strong_contrast` (0 or 1, computed mechanically in Lua):** Set to `1` only when `dpo_rejected` is non-empty, distinct from `chosen_response`, and at least 80 characters long (a real contrasting draft such as over-abstraction, a flawed fix, or a missed trap).
 
 A `drop` verdict receives `quality_score = 0` or is excluded from `sft.jsonl` and `dpo.jsonl`.

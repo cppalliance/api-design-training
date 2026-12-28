@@ -631,6 +631,222 @@ def verify_js_patch(arguments: dict[str, object]) -> dict[str, object]:
     }
 
 
+ALLOC_PROBE_CPP = r"""
+#include <atomic>
+#include <cstddef>
+#include <cstdlib>
+#include <cstdio>
+#include <new>
+
+namespace adt_probe {
+std::atomic<std::size_t> g_alloc_count{0};
+std::atomic<std::size_t> g_alloc_bytes{0};
+struct Reporter {
+  ~Reporter() {
+    std::fprintf(stderr, "\nADT_ALLOC_COUNT=%zu\nADT_ALLOC_BYTES=%zu\n",
+                 g_alloc_count.load(std::memory_order_relaxed),
+                 g_alloc_bytes.load(std::memory_order_relaxed));
+  }
+};
+Reporter g_reporter;
+}  // namespace adt_probe
+
+void* operator new(std::size_t sz) {
+  adt_probe::g_alloc_count.fetch_add(1, std::memory_order_relaxed);
+  adt_probe::g_alloc_bytes.fetch_add(sz, std::memory_order_relaxed);
+  if (void* p = std::malloc(sz ? sz : 1)) return p;
+  throw std::bad_alloc();
+}
+void* operator new[](std::size_t sz) {
+  adt_probe::g_alloc_count.fetch_add(1, std::memory_order_relaxed);
+  adt_probe::g_alloc_bytes.fetch_add(sz, std::memory_order_relaxed);
+  if (void* p = std::malloc(sz ? sz : 1)) return p;
+  throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
+"""
+
+
+def run_docker_cmd(
+    workdir: Path,
+    argv: list[str],
+    image: str,
+    timeout_s: int = 90,
+) -> tuple[int, str, float]:
+    cmd = [
+        "docker",
+        "run",
+        "--rm",
+        "--network=none",
+        "-e",
+        "LD_LIBRARY_PATH=/opt/boost/lib",
+        "-v",
+        f"{workdir.as_posix()}:/work",
+        "-w",
+        "/work",
+        image,
+        *argv,
+    ]
+    t0 = time.monotonic()
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s, errors="replace")
+        return proc.returncode, (proc.stdout + "\n" + proc.stderr).strip(), time.monotonic() - t0
+    except subprocess.TimeoutExpired as exc:
+        out = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+        err = (exc.stderr or "") if isinstance(exc.stderr, str) else ""
+        return 124, f"TIMEOUT after {timeout_s}s\n{out}\n{err}".strip(), time.monotonic() - t0
+
+
+def classify_cpp_failure(compile_rc: int, run_rc: int, run_out: str) -> str:
+    if compile_rc == 124 or run_rc == 124:
+        return "timeout"
+    if compile_rc != 0:
+        return "compile_error"
+    if run_rc == 0:
+        return "passed"
+    lower = run_out.lower()
+    if "addresssanitizer" in lower or "undefinedbehaviorsanitizer" in lower or "runtime error:" in lower:
+        return "sanitizer"
+    if "assert" in lower or "aborted" in lower or "sigabrt" in lower:
+        return "assertion"
+    return "exception"
+
+
+def parse_alloc_metrics(output: str) -> tuple[int | None, int | None]:
+    m_cnt = re.search(r"ADT_ALLOC_COUNT=(\d+)", output)
+    m_byt = re.search(r"ADT_ALLOC_BYTES=(\d+)", output)
+    return (int(m_cnt.group(1)) if m_cnt else None, int(m_byt.group(1)) if m_byt else None)
+
+
+def verify_cpp_patch(arguments: dict[str, object]) -> dict[str, object]:
+    seeds_dir = env_path("ADT_SEEDS_DIR")
+    cache_repos_dir = env_path("ADT_CACHE_REPOS_DIR")
+    default_repo_root = env_path("ADT_REPO_ROOT")
+    image = os.environ.get("ADT_CPP_DOCKER_IMAGE", "adt-cpp-sandbox:latest")
+    timeout_s = int(os.environ.get("ADT_DOCKER_TIMEOUT", "90"))
+
+    if seeds_dir is None:
+        return {"ok": False, "gate_passed": False, "gate_reason": "missing_env_ADT_SEEDS_DIR"}
+
+    seed_id = str(arguments.get("seed_id", "")).strip()
+    modified_content = str(arguments.get("modified_content", ""))
+    test_code = str(arguments.get("test_code", ""))
+
+    if not seed_id or "/" in seed_id or "\\" in seed_id or ".." in seed_id:
+        return {"ok": False, "gate_passed": False, "gate_reason": "invalid_seed_id"}
+    if not modified_content.strip():
+        return {"ok": False, "gate_passed": False, "gate_reason": "empty_modified_content"}
+    if not test_code.strip():
+        return {"ok": False, "gate_passed": False, "gate_reason": "empty_test_code"}
+
+    seed_file = (seeds_dir / f"{seed_id}.json").resolve()
+    if not seed_file.is_file() or seeds_dir not in seed_file.parents:
+        return {"ok": False, "gate_passed": False, "gate_reason": "seed_not_found"}
+
+    seed = json.loads(seed_file.read_text(encoding="utf-8"))
+    repo_name = str(seed.get("repo", ""))
+    repo_root = (cache_repos_dir / repo_name) if (cache_repos_dir and repo_name and (cache_repos_dir / repo_name).is_dir()) else default_repo_root
+    if repo_root is None or not repo_root.is_dir():
+        return {"ok": False, "gate_passed": False, "gate_reason": "repo_root_not_found"}
+
+    file_rel = Path(str(seed["file_path"]))
+    if file_rel.is_absolute() or ".." in file_rel.parts:
+        return {"ok": False, "gate_passed": False, "gate_reason": "unsafe_file_path"}
+
+    original_source = (repo_root / file_rel).read_text(encoding="utf-8", errors="replace")
+    lines_changed = count_lines_changed(original_source, modified_content)
+
+    compile_flags = [
+        "clang++", "-std=c++20", "-O0", "-fuse-ld=lld",
+        "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+        "-I/work/include", "-I/opt/boost/include",
+        "-L/opt/boost/lib", "-Wl,-rpath,/opt/boost/lib",
+        "_adt_test.cpp", "_adt_alloc_probe.cpp",
+        "-lboost_cobalt", "-lboost_cobalt_io", "-lboost_process", "-lboost_context",
+        "-lboost_filesystem", "-lboost_thread", "-lboost_chrono", "-pthread",
+        "-o", "/work/_adt_bin",
+    ]
+
+    with tempfile.TemporaryDirectory(prefix="adt-cpp-sandbox-") as tmp:
+        work = Path(tmp)
+        copy_repo_snapshot(repo_root, work)
+        target = work / file_rel
+        if not target.is_file():
+            return {"ok": False, "gate_passed": False, "gate_reason": "target_file_missing_in_repo"}
+
+        (work / "_adt_test.cpp").write_text(test_code, encoding="utf-8")
+        (work / "_adt_alloc_probe.cpp").write_text(ALLOC_PROBE_CPP, encoding="utf-8")
+
+        # Gate 1: ORIGINAL unmodified header must fail by assertion/sanitizer/exception
+        target.write_text(original_source, encoding="utf-8")
+        o_crc, o_cout, _ = run_docker_cmd(work, compile_flags, image=image, timeout_s=timeout_s)
+        o_rrc, o_rout = (0, "") if o_crc != 0 else run_docker_cmd(work, ["/work/_adt_bin"], image=image, timeout_s=30)[:2]
+        orig_failure_kind = classify_cpp_failure(o_crc, o_rrc, o_rout)
+        orig_failed = (o_crc != 0) or (o_rrc != 0)
+        orig_compiled = o_crc == 0
+        orig_out = o_cout if o_crc != 0 else o_rout
+
+        # Gate 2: PATCHED header must compile and pass cleanly under ASan/UBSan
+        target.write_text(modified_content, encoding="utf-8")
+        p_crc, p_cout, compile_s = run_docker_cmd(work, compile_flags, image=image, timeout_s=timeout_s)
+        p_rrc, p_rout = (1, "") if p_crc != 0 else run_docker_cmd(work, ["/work/_adt_bin"], image=image, timeout_s=30)[:2]
+        patch_compiled = p_crc == 0
+        patch_passed = patch_compiled and p_rrc == 0
+        patch_out = p_cout if p_crc != 0 else p_rout
+        alloc_count, alloc_bytes = parse_alloc_metrics(p_rout) if patch_compiled else (None, None)
+
+        # Gate 3: Measure preprocessed TU size (-E) for physical-design receipt
+        preprocessed_kb = None
+        if patch_passed:
+            e_rc, e_out, _ = run_docker_cmd(
+                work,
+                ["clang++", "-std=c++20", "-E", "-I/work/include", "-I/opt/boost/include", "_adt_test.cpp"],
+                image=image,
+                timeout_s=timeout_s,
+            )
+            if e_rc == 0:
+                preprocessed_kb = round(len(e_out.encode("utf-8")) / 1024.0, 1)
+
+    if not orig_failed:
+        gate_reason = "original_test_already_passed"
+    elif not patch_passed:
+        gate_reason = "patched_compile_or_test_failed"
+    elif orig_failure_kind == "compile_error":
+        gate_reason = "original_compile_error_only"
+    elif orig_failure_kind in ("assertion", "sanitizer", "exception"):
+        gate_reason = "fail_before_pass_after_no_regression"
+    else:
+        gate_reason = f"original_failure_{orig_failure_kind}"
+
+    gate_passed = (
+        orig_failed
+        and patch_passed
+        and orig_failure_kind in ("assertion", "sanitizer", "exception")
+    )
+
+    return {
+        "ok": True,
+        "gate_passed": gate_passed,
+        "gate_reason": gate_reason,
+        "original_compiled": orig_compiled,
+        "original_test_failed": orig_failed,
+        "original_failure_kind": orig_failure_kind,
+        "patched_compiled": patch_compiled,
+        "patched_test_passed": patch_passed,
+        "existing_tests_passed": patch_passed,
+        "lines_changed": lines_changed,
+        "caller_compile_s": round(compile_s, 2),
+        "preprocessed_kb": preprocessed_kb,
+        "alloc_count": alloc_count,
+        "alloc_bytes": alloc_bytes,
+        "original_excerpt": truncate(orig_out),
+        "patched_excerpt": truncate(patch_out),
+    }
+
+
 def send_json(obj: dict[str, object]) -> None:
     sys.stdout.write(json.dumps(obj) + "\n")
     sys.stdout.flush()
@@ -729,6 +945,24 @@ def handle_request(req: dict[str, object]) -> None:
                                 "additionalProperties": False,
                             },
                         },
+                        {
+                            "name": "verify_cpp_patch",
+                            "description": (
+                                "Verify a candidate C++20 header patch inside an offline Docker Clang + lld + Boost container "
+                                "with ASan/UBSan and an allocation counter. Runs fail-before, pass-after, and reports compile time and preprocessed KB."
+                            ),
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "seed_id": {"type": "string"},
+                                    "modified_content": {"type": "string"},
+                                    "test_code": {"type": "string"},
+                                    "test_name": {"type": "string"},
+                                },
+                                "required": ["seed_id", "modified_content", "test_code"],
+                                "additionalProperties": False,
+                            },
+                        },
                     ]
                 },
             }
@@ -744,6 +978,8 @@ def handle_request(req: dict[str, object]) -> None:
             result = verify_python_patch(arguments)
         elif name == "verify_js_patch" and isinstance(arguments, dict):
             result = verify_js_patch(arguments)
+        elif name == "verify_cpp_patch" and isinstance(arguments, dict):
+            result = verify_cpp_patch(arguments)
         else:
             send_json(
                 {

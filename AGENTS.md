@@ -15,7 +15,7 @@ This repository builds compiler-verified API design training data (SFT and DPO) 
 - `manifests/` - Pinned upstream repo URLs, commit SHAs, licenses, and seed lists.
 - `prompts/` - Runvil workspace (`runvil.toml`, `design-rules.md`, `fresh-reader.md`, `episode.md`). All four languages share `episode.md` with per-language settings under `## Language Profiles`. Keep prompt prose in Markdown child sections read via `prompt.section`, not inside Lua strings.
 - `scripts/` - Pure stdlib Python tools (`extract_seeds.py`, `extract_cpp_seeds.py`, `extract_python_seeds.py`, `extract_js_seeds.py`, `sandbox_mcp.py`, `run_pilot.py`).
-- `docker/` - Offline compiler sandbox Dockerfiles (`rust-sandbox`, `python-sandbox`, `js-sandbox`).
+- `docker/` - Offline compiler sandbox Dockerfiles (`rust-sandbox`, `python-sandbox`, `js-sandbox`, `cpp-sandbox`).
 - `METHODOLOGY.md` - Episode protocol, provenance rules, and deterministic 5-axis quality rubric.
 
 ## Human Calibration via GitHub Issues
