@@ -75,7 +75,7 @@ whose first language may not be English.
    alone.
 2. `Blind Readers` run two separate models with no access to the private
    implementation, so every guess is recorded honestly before looking inside.
-3. `Probe Findings` fans out 8 neutral yes/no/unclear checks from the API
+3. `Probe Findings` fans out 10 neutral single-clause checks from the API
    design rulebook over the code, callers, and blind guesses. Only `yes`
    answers move forward, and `Dedupe Findings` merges repeats while keeping
    every distinct fact and quote.
@@ -196,22 +196,18 @@ Neutral, language-independent checks grounded in the API design rulebook. Each
 numbered line becomes one parallel `submit_check` call sharing the exact same
 tool schema and context prefix. No probe names are shown to the model.
 
-1. Does the common caller action require knowing or following more than one
-   step in a fragile order?
-2. Do two distinct promises or behaviors share one name, or is the safer
-   action harder to write than the unsafe one?
-3. Can a caller construct an invalid state or pass bad input that the types
-   or checks do not catch?
-4. Is one shared rule or policy duplicated in more than one place inside this
-   excerpt?
-5. Does a result fail to feed cleanly into the next call, forcing callers to
-   repeat conversion or cleanup?
-6. Does the excerpt leave unclear what stays usable after failure, close, or
-   early stop, or promise internal details callers do not need?
-7. Does checking, reading, or traversing the object mutate, cache, or consume
-   state visible on later calls?
-8. Does storing a returned object past the call's expression break validity,
-   or trigger hidden extra passes or allocations?
+1. Does the common caller action require following multiple steps in a
+   specific order?
+2. Do two distinct behaviors share the same method or function name?
+3. Is the unsafe call shorter to write than the safe call?
+4. Can a caller construct an invalid state that the type system does not stop?
+5. Can bad input pass past the public entry point without a check or error?
+6. Is one rule or policy repeated in more than one place in this excerpt?
+7. Does a result force the caller to convert or unwrap it before the next
+   call?
+8. Does this excerpt leave unclear what stays usable after failure or close?
+9. Does checking or reading the object mutate or cache state seen later?
+10. Does keeping a returned value past the current expression break validity?
 
 ## Language Profiles
 
@@ -407,12 +403,12 @@ lib.offer_tool(
   "submit_check",
   "Record yes, no, or unclear with the exact line(s) that decide it.",
   {
-    answer = "One or two plain sentences explaining the result from the code.",
+    answer = "Start with Yes, No, or Unclear, then explain in 1-2 sentences.",
     quote = "Verbatim 1-to-5-line excerpt deciding it, or empty if unclear.",
     outcome = {
       type = "string",
       enum = { "yes", "no", "unclear" },
-      description = "Must match answer: yes if true, no if false, else unclear.",
+      description = "Must match the first word of answer (Yes/No/Unclear).",
     },
   },
   function(a)
