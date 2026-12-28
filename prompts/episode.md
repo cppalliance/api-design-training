@@ -1011,7 +1011,11 @@ function M.score(verdict, drafts, by_id, has_verifier)
   local any_ran = false
   for _, d in ipairs(drafts) do
     local r = d.receipt
-    if r and r.ok and r.gate_reason ~= "not_a_patch"
+    local compiled_ok = (r and r.original_compiled ~= false
+      and r.gate_reason ~= "original_compile_error_only"
+      and r.gate_reason ~= "patched_compile_or_test_failed"
+      and r.gate_reason ~= "mcp_call_error")
+    if r and r.ok and compiled_ok and r.gate_reason ~= "not_a_patch"
        and r.gate_reason ~= "no_verifier_for_language" then
       any_ran = true
     end
