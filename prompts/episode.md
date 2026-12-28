@@ -55,6 +55,9 @@ args:
       type: string
     private_impl:
       type: string
+    focused_code:
+      type: string
+      default: ""
     callers_summary:
       type: string
   required:
@@ -433,7 +436,9 @@ var.shared_context = lib.fill(prompt.section("/Shared Context"), {
   task_brief = var.task_brief,
   predictions_json = var.predictions_json,
   callers_summary = args.callers_summary,
-  private_impl = args.private_impl,
+  private_impl = (#(args.focused_code or "") > 0)
+    and args.focused_code
+    or args.private_impl,
 })
 
 local questions = prompt.section("/Design Probes", "list").items
