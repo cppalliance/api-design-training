@@ -138,11 +138,12 @@ whose first language may not be English.
   quotes (100%)** in **6.3s average**, over 6x faster than `creative`
   (`36/37`, 39.0s) and sharper than `strong` (`33/37`, 20.5s).
 
-- **Use `effort = "low"` for reasoning checks on `small`.** Across 66 probes
-  (6 languages x 11 checks), `thinking = false` finished in 12.0s but bailed
-  out with `unclear` on 38/66 checks (missing `await_resume` and `write_op`
-  lifetime). `effort = "low"` completed **66/66** in **41.3s** with **0
-  flips**, **65/66 verbatim quotes (98.5%)**, and **87.3% KV cache reuse**.
+- **Match thinking mode to the step.** On `small` (`deepseek-flash`), use
+  `effort = "low"` for code reasoning (`Design Probes`: **66/66**, **0 flips**,
+  **98.5% verbatim**, **87.3% KV cache** in 41.3s; `thinking = false` bailed
+  out with `unclear` on 38/66). Use `thinking = false` for mechanical merging
+  (`Dedupe Findings`: **37/37 quotes kept (100%)** in **5.7s** vs 27.0s and a
+  dropped Go batch on `effort = "low"`).
 
 **How we keep outputs honest and aligned**
 
@@ -488,7 +489,7 @@ if #var.raw_findings > 1 then
   end, { stop = true })
 
   tools.offer({ keep, done })
-  local ok = pcall(lib.loop_with_retry, "small", 8192, 12288, 2, { effort = "low" })
+  local ok = pcall(lib.loop_with_retry, "small", 4096, 8192, 2, { thinking = false })
   if ok and #deduped > 0 then
     var.findings = deduped
     var.findings_json = json.encode(deduped)
