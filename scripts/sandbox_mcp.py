@@ -304,6 +304,178 @@ def verify_rust_patch(arguments: dict[str, object]) -> dict[str, object]:
     }
 
 
+def run_docker_pytest(
+    workdir: Path,
+    pytest_args: list[str],
+    image: str,
+    pythonpath: str = "src",
+    timeout_s: int = 90,
+) -> tuple[int, str]:
+    cmd = [
+        "docker",
+        "run",
+        "--rm",
+        "--network=none",
+        "-e",
+        f"PYTHONPATH=/work/{pythonpath}" if pythonpath else "PYTHONPATH=/work",
+        "-v",
+        f"{workdir.as_posix()}:/work",
+        "-w",
+        "/work",
+        image,
+        "pytest",
+        "-q",
+        "--no-header",
+        *pytest_args,
+    ]
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            errors="replace",
+        )
+        return proc.returncode, (proc.stdout + "\n" + proc.stderr).strip()
+    except subprocess.TimeoutExpired as exc:
+        out = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+        err = (exc.stderr or "") if isinstance(exc.stderr, str) else ""
+        return 124, f"TIMEOUT after {timeout_s}s\n{out}\n{err}".strip()
+
+
+def classify_python_failure(rc: int, output: str) -> str:
+    if rc == 0:
+        return "passed"
+    if rc == 124:
+        return "timeout"
+    if any(tok in output for tok in ("ImportError", "ModuleNotFoundError", "SyntaxError", "IndentationError", "ERROR collecting")):
+        return "import_or_syntax_error"
+    if "AssertionError" in output or "FAILED" in output:
+        return "assertion"
+    return "exception"
+
+
+def verify_python_patch(arguments: dict[str, object]) -> dict[str, object]:
+    seeds_dir = env_path("ADT_SEEDS_DIR")
+    cache_repos_dir = env_path("ADT_CACHE_REPOS_DIR")
+    default_repo_root = env_path("ADT_REPO_ROOT")
+    image = os.environ.get("ADT_PYTHON_DOCKER_IMAGE", "adt-python-sandbox:latest")
+    timeout_s = int(os.environ.get("ADT_DOCKER_TIMEOUT", "90"))
+
+    if seeds_dir is None:
+        return {"ok": False, "gate_passed": False, "gate_reason": "missing_env_ADT_SEEDS_DIR"}
+
+    seed_id = str(arguments.get("seed_id", "")).strip()
+    modified_content = str(arguments.get("modified_content", ""))
+    test_code = str(arguments.get("test_code", ""))
+    test_name = str(arguments.get("test_name", "")).strip()
+
+    if not seed_id or "/" in seed_id or "\\" in seed_id or ".." in seed_id:
+        return {"ok": False, "gate_passed": False, "gate_reason": "invalid_seed_id"}
+    if not modified_content.strip():
+        return {"ok": False, "gate_passed": False, "gate_reason": "empty_modified_content"}
+    if not test_code.strip():
+        return {"ok": False, "gate_passed": False, "gate_reason": "empty_test_code"}
+
+    seed_file = (seeds_dir / f"{seed_id}.json").resolve()
+    if not seed_file.is_file() or seeds_dir not in seed_file.parents:
+        return {"ok": False, "gate_passed": False, "gate_reason": "seed_not_found"}
+
+    seed = json.loads(seed_file.read_text(encoding="utf-8"))
+    repo_name = str(seed.get("repo", ""))
+    repo_root = (cache_repos_dir / repo_name) if (cache_repos_dir and repo_name and (cache_repos_dir / repo_name).is_dir()) else default_repo_root
+    if repo_root is None or not repo_root.is_dir():
+        return {"ok": False, "gate_passed": False, "gate_reason": "repo_root_not_found"}
+
+    file_rel = Path(str(seed["file_path"]))
+    if file_rel.is_absolute() or ".." in file_rel.parts:
+        return {"ok": False, "gate_passed": False, "gate_reason": "unsafe_file_path"}
+
+    original_source = str(seed["private_impl"])
+    pythonpath = str(seed.get("pythonpath", "src"))
+    test_paths = [str(p) for p in (seed.get("test_paths") or []) if str(p).strip()]
+    lines_changed = count_lines_changed(original_source, modified_content)
+
+    with tempfile.TemporaryDirectory(prefix="adt-py-sandbox-") as tmp:
+        work = Path(tmp)
+        copy_repo_snapshot(repo_root, work)
+        # Synthesize build-generated _version.py in temp copies (e.g. urllib3 hatch-vcs)
+        init_file = work / pythonpath / repo_name / "__init__.py"
+        ver_file = work / pythonpath / repo_name / "_version.py"
+        if init_file.is_file() and not ver_file.is_file() and "from ._version import" in init_file.read_text(encoding="utf-8", errors="replace"):
+            ver_file.write_text('__version__ = "0.0.0.dev0"\n__version_tuple__ = (0, 0, 0, "dev0")\n', encoding="utf-8")
+        target = work / file_rel
+        if not target.is_file():
+            return {"ok": False, "gate_passed": False, "gate_reason": "target_file_missing_in_repo"}
+
+        verify_test = work / "_adt_verify_test.py"
+        verify_test.write_text(test_code, encoding="utf-8")
+        verify_args = ["_adt_verify_test.py"]
+        if test_name:
+            verify_args += ["-k", test_name]
+
+        # Gate 1: ORIGINAL unmodified module must fail the new test by assertion/exception
+        target.write_text(original_source, encoding="utf-8")
+        orig_rc, orig_out = run_docker_pytest(work, verify_args, image=image, pythonpath=pythonpath, timeout_s=timeout_s)
+        orig_failure_kind = classify_python_failure(orig_rc, orig_out)
+        orig_failed = orig_rc != 0
+        orig_compiled = orig_failure_kind != "import_or_syntax_error"
+
+        # Gate 2: PATCHED module must pass the new test
+        target.write_text(modified_content, encoding="utf-8")
+        patch_rc, patch_out = run_docker_pytest(work, verify_args, image=image, pythonpath=pythonpath, timeout_s=timeout_s)
+        patch_passed = patch_rc == 0
+        patch_compiled = classify_python_failure(patch_rc, patch_out) != "import_or_syntax_error"
+
+        # Gate 3: focused existing regression tests must stay green
+        existing_passed = False
+        reg_out = "(skipped because patched verification test did not pass)"
+        if patch_passed:
+            verify_test.unlink(missing_ok=True)
+            if test_paths:
+                reg_rc, reg_out = run_docker_pytest(work, test_paths, image=image, pythonpath=pythonpath, timeout_s=timeout_s)
+                existing_passed = reg_rc == 0
+            else:
+                existing_passed = True
+                reg_out = "(no regression test_paths listed for this seed)"
+
+    if not orig_failed:
+        gate_reason = "original_test_already_passed"
+    elif not patch_passed:
+        gate_reason = "patched_import_or_test_failed"
+    elif not existing_passed:
+        gate_reason = "existing_tests_regressed"
+    elif orig_failure_kind == "import_or_syntax_error":
+        gate_reason = "original_import_or_syntax_error_only"
+    elif orig_failure_kind in ("assertion", "exception"):
+        gate_reason = "fail_before_pass_after_no_regression"
+    else:
+        gate_reason = f"original_failure_{orig_failure_kind}"
+
+    gate_passed = (
+        orig_failed
+        and patch_passed
+        and existing_passed
+        and orig_failure_kind in ("assertion", "exception")
+    )
+
+    return {
+        "ok": True,
+        "gate_passed": gate_passed,
+        "gate_reason": gate_reason,
+        "original_compiled": orig_compiled,
+        "original_test_failed": orig_failed,
+        "original_failure_kind": orig_failure_kind,
+        "patched_compiled": patch_compiled,
+        "patched_test_passed": patch_passed,
+        "existing_tests_passed": existing_passed,
+        "lines_changed": lines_changed,
+        "original_excerpt": truncate(orig_out),
+        "patched_excerpt": truncate(patch_out),
+        "regression_excerpt": truncate(reg_out),
+    }
+
+
 def send_json(obj: dict[str, object]) -> None:
     sys.stdout.write(json.dumps(obj) + "\n")
     sys.stdout.flush()
@@ -363,7 +535,26 @@ def handle_request(req: dict[str, object]) -> None:
                                 "required": ["seed_id", "modified_content", "test_code"],
                                 "additionalProperties": False,
                             },
-                        }
+                        },
+                        {
+                            "name": "verify_python_patch",
+                            "description": (
+                                "Verify a candidate Python module patch inside an offline Docker pytest container. "
+                                "Runs the verification test on the unmodified file (fail-before), "
+                                "then on the patched file (pass-after), then runs focused existing tests."
+                            ),
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "seed_id": {"type": "string"},
+                                    "modified_content": {"type": "string"},
+                                    "test_code": {"type": "string"},
+                                    "test_name": {"type": "string"},
+                                },
+                                "required": ["seed_id", "modified_content", "test_code"],
+                                "additionalProperties": False,
+                            },
+                        },
                     ]
                 },
             }
@@ -373,7 +564,11 @@ def handle_request(req: dict[str, object]) -> None:
     if method == "tools/call":
         name = params.get("name") if isinstance(params, dict) else None
         arguments = params.get("arguments") if isinstance(params, dict) else {}
-        if name != "verify_rust_patch" or not isinstance(arguments, dict):
+        if name == "verify_rust_patch" and isinstance(arguments, dict):
+            result = verify_rust_patch(arguments)
+        elif name == "verify_python_patch" and isinstance(arguments, dict):
+            result = verify_python_patch(arguments)
+        else:
             send_json(
                 {
                     "jsonrpc": "2.0",
@@ -382,7 +577,6 @@ def handle_request(req: dict[str, object]) -> None:
                 }
             )
             return
-        result = verify_rust_patch(arguments)
         send_json(
             {
                 "jsonrpc": "2.0",

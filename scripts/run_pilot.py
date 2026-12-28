@@ -44,13 +44,18 @@ def build_mcp_config(
     repo_root: Path,
     docker_image: str,
     cache_volume: str,
+    cache_repos_dir: Path | None = None,
+    python_docker_image: str = "adt-python-sandbox:latest",
 ) -> dict[str, object]:
     child_env: dict[str, str] = {
         "ADT_SEEDS_DIR": str(seeds_dir.resolve()),
         "ADT_REPO_ROOT": str(repo_root.resolve()),
         "ADT_DOCKER_IMAGE": docker_image,
         "ADT_CARGO_CACHE_VOLUME": cache_volume,
+        "ADT_PYTHON_DOCKER_IMAGE": python_docker_image,
     }
+    if cache_repos_dir is not None:
+        child_env["ADT_CACHE_REPOS_DIR"] = str(cache_repos_dir.resolve())
     for key in ("PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "DOCKER_HOST", "DOCKER_CONFIG"):
         val = os.environ.get(key)
         if val:
@@ -265,14 +270,14 @@ def main() -> int:
     if args.limit > 0:
         pending = pending[: args.limit]
 
-    needs_mcp = args.prompt_name == "episode.md"
+    needs_mcp = args.prompt_name in ("episode.md", "python-episode.md")
     if args.repo:
         source_repo = Path(args.repo).resolve()
     elif "repo" in manifest:
         source_repo = (repo_root_self.parent / str(manifest["repo"])).resolve()
     else:
         source_repo = repo_root_self
-    if needs_mcp and not source_repo.is_dir():
+    if args.prompt_name == "episode.md" and not source_repo.is_dir():
         raise SystemExit(f"Source repository not found at {source_repo}. Pass --repo explicitly.")
 
     mcp_config = build_mcp_config(
@@ -281,6 +286,7 @@ def main() -> int:
         repo_root=source_repo,
         docker_image=args.docker_image,
         cache_volume=args.cache_volume,
+        cache_repos_dir=(repo_root_self / "cache" / "repos"),
     )
 
     with tempfile.TemporaryDirectory(prefix="adt-mcp-cfg-") as tmp:

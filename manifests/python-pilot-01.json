@@ -1,0 +1,80 @@
+{
+  "name": "python-pilot-01",
+  "language": "python",
+  "repos": {
+    "requests": {
+      "url": "https://github.com/psf/requests",
+      "commit": "411597aec6a58dd07c89e27edfd3c092fc5a9cb8",
+      "license": "Apache-2.0",
+      "pythonpath": "src"
+    },
+    "urllib3": {
+      "url": "https://github.com/urllib3/urllib3",
+      "commit": "31cfc875c52eafbbebc467673c4945fc5381d1db",
+      "license": "MIT",
+      "pythonpath": "src"
+    }
+  },
+  "seeds": [
+    {
+      "seed_id": "requests-api",
+      "repo": "requests",
+      "file_path": "src/requests/api.py",
+      "test_paths": ["--noconftest", "tests/test_requests.py", "-k", "test_entry_points"]
+    },
+    {
+      "seed_id": "requests-auth",
+      "repo": "requests",
+      "file_path": "src/requests/auth.py",
+      "test_paths": ["tests/test_utils.py"]
+    },
+    {
+      "seed_id": "requests-cookies",
+      "repo": "requests",
+      "file_path": "src/requests/cookies.py",
+      "test_paths": ["tests/test_structures.py"]
+    },
+    {
+      "seed_id": "requests-structures",
+      "repo": "requests",
+      "file_path": "src/requests/structures.py",
+      "test_paths": ["tests/test_structures.py"]
+    },
+    {
+      "seed_id": "requests-exceptions",
+      "repo": "requests",
+      "file_path": "src/requests/exceptions.py",
+      "test_paths": ["tests/test_structures.py"]
+    },
+    {
+      "seed_id": "urllib3-util-retry",
+      "repo": "urllib3",
+      "file_path": "src/urllib3/util/retry.py",
+      "test_paths": ["--noconftest", "test/test_retry.py", "-k", "not test_respect_retry_after_header_sleep"]
+    },
+    {
+      "seed_id": "urllib3-util-timeout",
+      "repo": "urllib3",
+      "file_path": "src/urllib3/util/timeout.py",
+      "test_paths": ["--noconftest", "test/test_util.py", "-k", "Timeout"]
+    },
+    {
+      "seed_id": "urllib3-util-url",
+      "repo": "urllib3",
+      "file_path": "src/urllib3/util/url.py",
+      "test_paths": ["--noconftest", "test/test_util.py", "-k", "Url"]
+    },
+    {
+      "seed_id": "urllib3-fields",
+      "repo": "urllib3",
+      "file_path": "src/urllib3/fields.py",
+      "test_paths": ["--noconftest", "test/test_fields.py"]
+    },
+    {
+      "seed_id": "urllib3-request-methods",
+      "repo": "urllib3",
+      "file_path": "src/urllib3/_request_methods.py",
+      "test_paths": ["--noconftest", "test/test_collections.py"]
+    }
+  ]
+}
