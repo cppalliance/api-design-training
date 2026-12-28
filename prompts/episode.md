@@ -64,6 +64,69 @@ args:
 
 # API Design Training Episode Generator
 
+This prompt generates one caller-first API design review episode for training
+and evaluation datasets. It is meant to be read by engineers, not only run by
+machines, so keep new notes here clear, plain, and easy to follow for readers
+whose first language may not be English.
+
+**How this prompt works**
+
+1. `Design Task` writes a short, realistic caller brief from the public surface
+   alone.
+2. `Blind Readers` run two separate models with no access to the private
+   implementation, so every guess is recorded honestly before looking inside.
+3. `Probe Findings` fans out focused checks over the code, callers, and blind
+   guesses, and `Dedupe Findings` merges repeats while keeping every distinct
+   fact and quote.
+4. `Draft Candidates` prepares competing options (`minimal_fix`,
+   `keep_and_document`, and `over_abstract_contrast`), and `Verify In Sandbox`
+   checks patches offline in Docker with no network access.
+5. `Judge And Record Facts` reads the source, callers, findings, and clean
+   receipts, records verified facts with exact quotes, and picks the verdict.
+6. `Write Card` starts fresh with only those saved facts and quotes, turning
+   them into clear prose without guessing or inventing new code.
+
+**Guiding principles (what we measured and why)**
+
+- **Separate fact gathering from writing.** Asking one call to verify facts,
+  judge tradeoffs, and stay short made the model compress code into bugs. A
+  fresh writer given only saved facts stays naturally focused and accurate.
+- **Give the judge the real code and callers.** Asking a model to quote files
+  it cannot see leads to guesses and broken snippets. Passing the source and
+  callers directly removed broken-code defects across our pilot checks.
+- **Prefer neutral, concrete checks over defect hunting.** Words like "report a
+  defect" push small local models (30B-35B) to invent clever bugs. Neutral
+  yes/no checks tied to a specific line keep answers grounded and honest.
+- **Share one minimal toolset across parallel probes.** Many models render tool
+  schemas before the system prompt, so changing tool names between workers
+  breaks KV cache reuse. One identical generic toolset keeps cross-probe cache
+  hits around 98-99% without priming the model with unrelated probes.
+- **Keep prompts in Markdown and Lua small.** Store instructions and criteria
+  in readable prose wrapped near 80 columns. Use `## Lib` helpers so sections
+  only wire their tools and flow.
+- **Hide internal debug text from models.** Keep raw Lua or harness error
+  strings in debug files only. If a model sees an internal error string, it
+  will faithfully repeat it on the training card.
+- **Recover from length limits instead of losing episodes.** Retry `empty_reply`
+  and `malformed_response` with a short nudge telling the model whether it ran
+  out of reasoning space or truncated a tool call.
+
+**How we keep outputs honest and aligned**
+
+- **Blind first.** Fresh readers never see private code, tests, or history.
+- **Silence beats guessing.** Probes should finish cleanly when nothing hurts
+  a caller, and must never speculate about code outside the excerpt.
+- **Verify fixes mechanically.** When a sandbox exists, `accept_fix` requires
+  `gate_passed: true` on a test that fails before the edit and passes after.
+- **Short negative rules.** Keep "do not" alignment rules brief and direct so
+  models follow them reliably without drifting.
+- **Never judge a design by a broken draft.** A bad compile attempt in one
+  candidate does not mean the underlying API idea is wrong.
+- **Grow this comment as we learn.** Whenever a small test proves a better
+  pattern, record both the rule and the reason here.
+
+---
+
 ## Design Probes
 
 Each item below becomes one focused worker in `Probe Findings`. All workers
