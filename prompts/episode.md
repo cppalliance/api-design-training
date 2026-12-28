@@ -236,13 +236,13 @@ read, compare, and tune.
 
 ### Writer
 
-* Write clean, smooth API design answers strictly from the supplied recorded
-  facts and verbatim source quotes; never paste raw JSON blobs from probe
-  answers or receipts.
-* Backtick individual symbols (1-2 short identifiers inline); put full
-  signatures and multi-token call expressions in fenced code blocks.
-* Never mention internal strategy slugs, bare "Candidate 2/3", or claim
-  "Verification confirms" when no sandbox test ran.
+* Write a standalone answer strictly from the recorded facts and verbatim
+  source quotes; never paste raw JSON, mention a contrasting draft, or quote
+  internal fields (`gate_passed`, `gate_reason`, `not_a_patch`, probe lists).
+* Match the decision label: for `accept_keep_design`, defend keeping the
+  existing API without sneaking in a new public method signature.
+* Backtick individual symbols (1-2 inline); put full signatures and multi-token
+  call expressions in fenced code blocks. Never use internal strategy slugs.
 
 ## Design Probes
 
@@ -349,14 +349,6 @@ overload inside the module):
    frame it as verifying that guarantee rather than claiming it crashes.
 3. One plausible small requirement change callers might need next.
 
-Module: `{{var.module_label}}` ({{args.language}})
-
-```{{args.language}}
-{{args.public_surface}}
-```
-
-Call `submit_task` once.
-
 ```lua
 local lib = require("/Lib")
 var.module_label = args.crate .. "/" .. args.file_path
@@ -365,9 +357,17 @@ var.verifier_name, var.test_rules = lib.profile(
   args.language
 )
 var.has_verifier = (var.verifier_name ~= "none")
+var.review_surface = (#(args.focused_code or "") > 0)
+  and args.focused_code
+  or args.public_surface
+var.review_impl = (#(args.focused_code or "") > 0)
+  and args.focused_code
+  or args.private_impl
 
 messages:system(prompt.section("/System Prompts/Design Task"))
-messages:user(prose)
+messages:user(
+  prose .. "\n\n```" .. args.language .. "\n" .. var.review_surface .. "\n```"
+)
 
 lib.offer_tool("submit_task", "Save the three-part caller brief.", {
   routine_task = "External-caller task using only exported APIs.",
@@ -420,7 +420,7 @@ store.write("predictions.json", var.predictions_json)
 return execute("fresh-reader.md", {
   language = args.language,
   module_label = var.module_label,
-  public_surface = args.public_surface,
+  public_surface = var.review_surface,
   task_brief = var.task_brief,
   reader_lens = item.text,
   role = item.name,
@@ -437,9 +437,7 @@ var.shared_context = lib.fill(prompt.section("/Shared Context"), {
   task_brief = var.task_brief,
   predictions_json = var.predictions_json,
   callers_summary = args.callers_summary,
-  private_impl = (#(args.focused_code or "") > 0)
-    and args.focused_code
-    or args.private_impl,
+  private_impl = var.review_impl,
 })
 
 local questions = prompt.section("/Design Probes", "list").items
@@ -599,9 +597,10 @@ store.write("drafts.json", json.encode(drafts))
 - `keep_and_document`: Make the strongest honest case for keeping the existing
   interface unchanged (or clarifying docs alone). Show how callers stay safe
   and what stays unpromised.
-- `over_abstract_contrast`: Propose a compact over-engineered redesign adding
-  2 to 4 unnecessary helper types, wrappers, or builders. Text only: show one
-  15-to-30-line snippet (never paste the original file).
+- `over_abstract_contrast`: Propose a plausible competing design a careful
+  engineer might actually consider (for example, an extra wrapper type, owned
+  return, exposed field, or policy option) that adds unnecessary surface or
+  complexity for this caller task. Text only: one 15-to-30-line snippet.
 
 ### RunDrafter
 
