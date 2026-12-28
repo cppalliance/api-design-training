@@ -237,7 +237,8 @@ read, compare, and tune.
 ### Writer
 
 * Write clean, smooth API design answers strictly from the supplied recorded
-  facts and verbatim quotes; copy every quote untouched in a fenced code block.
+  facts and verbatim source quotes; never paste raw JSON blobs from probe
+  answers or receipts.
 * Backtick individual symbols (1-2 short identifiers inline); put full
   signatures and multi-token call expressions in fenced code blocks.
 * Never mention internal strategy slugs, bare "Candidate 2/3", or claim
