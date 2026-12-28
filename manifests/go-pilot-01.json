@@ -17,8 +17,12 @@
     { "seed_id": "chi-mux", "repo": "chi", "file_path": "mux.go" },
     { "seed_id": "chi-context", "repo": "chi", "file_path": "context.go" },
     { "seed_id": "chi-chain", "repo": "chi", "file_path": "chain.go" },
+    { "seed_id": "chi-tree", "repo": "chi", "file_path": "tree.go" },
+    { "seed_id": "pflag-flag", "repo": "pflag", "file_path": "flag.go" },
     { "seed_id": "pflag-errors", "repo": "pflag", "file_path": "errors.go" },
     { "seed_id": "pflag-string-slice", "repo": "pflag", "file_path": "string_slice.go" },
-    { "seed_id": "pflag-duration", "repo": "pflag", "file_path": "duration.go" }
+    { "seed_id": "pflag-duration", "repo": "pflag", "file_path": "duration.go" },
+    { "seed_id": "pflag-count", "repo": "pflag", "file_path": "count.go" },
+    { "seed_id": "pflag-ip", "repo": "pflag", "file_path": "ip.go" }
   ]
 }

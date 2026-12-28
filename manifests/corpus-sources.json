@@ -1,0 +1,135 @@
+{
+  "name": "api-design-corpus-v1",
+  "description": "Strictly permissive good and bad seed sources across C, C++, Rust, Go, Python, and JavaScript (10 samples per source).",
+  "samples_per_source": 10,
+  "allowed_licenses": [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "Apache-2.0 OR MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Unlicense"
+  ],
+  "linter_sources": [
+    {
+      "id": "clippy-ui",
+      "language": "rust",
+      "repo": "rust-clippy",
+      "url": "https://github.com/rust-lang/rust-clippy",
+      "commit": "7785093dfdc44e310aea6e698ea756983248fdbb",
+      "license": "Apache-2.0 OR MIT",
+      "sparse_path": "tests/ui",
+      "ext": ".rs",
+      "prefer_paired_fixed": true
+    },
+    {
+      "id": "clang-tidy-bugprone",
+      "language": "cpp",
+      "repo": "llvm-clang-tidy",
+      "url": "https://github.com/llvm/llvm-project",
+      "commit": "7d30200f4677c551dee1ec82b1a43c88be38174f",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "sparse_path": "clang-tools-extra/test/clang-tidy/checkers/bugprone",
+      "ext": ".cpp"
+    },
+    {
+      "id": "infer-c",
+      "language": "c",
+      "repo": "meta-infer",
+      "url": "https://github.com/meta/infer",
+      "commit": "7ee03f1d0819abb978824de76bd93401db0edc36",
+      "license": "MIT",
+      "sparse_path": "infer/tests/codetoanalyze/c",
+      "ext": ".c"
+    },
+    {
+      "id": "go-critic",
+      "language": "go",
+      "repo": "go-critic",
+      "url": "https://github.com/go-critic/go-critic",
+      "commit": "090deb13e631b9e557b40c7af3c81005fc8df459",
+      "license": "MIT",
+      "sparse_path": "checkers/testdata",
+      "ext": ".go"
+    },
+    {
+      "id": "ruff-pylint",
+      "language": "python",
+      "repo": "astral-ruff",
+      "url": "https://github.com/astral-sh/ruff",
+      "commit": "a9021780829f902e04e3ab0f1991c66e1f09c220",
+      "license": "MIT",
+      "sparse_path": "crates/ruff_linter/resources/test/fixtures/pylint",
+      "ext": ".py"
+    },
+    {
+      "id": "biome-suspicious",
+      "language": "javascript",
+      "repo": "biomejs-biome",
+      "url": "https://github.com/biomejs/biome",
+      "commit": "5fa13724e17153f654b5a1f16240ec7a762b7e00",
+      "license": "Apache-2.0",
+      "sparse_path": "crates/biome_js_analyze/tests/specs/suspicious",
+      "ext": ".js"
+    }
+  ],
+  "prefix_sources": [
+    {
+      "id": "prefix-c-ares",
+      "language": "c",
+      "repo": "c-ares-hist",
+      "url": "https://github.com/c-ares/c-ares",
+      "commit": "3d97f9255e07245ee138e86a7259fb73d7ce769c",
+      "license": "MIT",
+      "exts": [".c", ".h"]
+    },
+    {
+      "id": "prefix-fmt",
+      "language": "cpp",
+      "repo": "fmt-hist",
+      "url": "https://github.com/fmtlib/fmt",
+      "commit": "efb638441aaba10140d5f5946de433f55b2ff4fd",
+      "license": "MIT",
+      "exts": [".h", ".cc"]
+    },
+    {
+      "id": "prefix-bytes",
+      "language": "rust",
+      "repo": "bytes-hist",
+      "url": "https://github.com/tokio-rs/bytes",
+      "commit": "6b0cc46401089169516d82d0094cde3f95a1455b",
+      "license": "MIT",
+      "exts": [".rs"]
+    },
+    {
+      "id": "prefix-chi",
+      "language": "go",
+      "repo": "chi-hist",
+      "url": "https://github.com/go-chi/chi",
+      "commit": "7a71d40988a63728d8a700c0667325ed29fd3933",
+      "license": "MIT",
+      "exts": [".go"]
+    },
+    {
+      "id": "prefix-requests",
+      "language": "python",
+      "repo": "requests-hist",
+      "url": "https://github.com/psf/requests",
+      "commit": "69168089f1b61d1431738b878d0c7e95e1a7f902",
+      "license": "Apache-2.0",
+      "exts": [".py"]
+    },
+    {
+      "id": "prefix-axios",
+      "language": "javascript",
+      "repo": "axios-hist",
+      "url": "https://github.com/axios/axios",
+      "commit": "e4d5f8d0f2708f64917226d3540a503a62fb50ff",
+      "license": "MIT",
+      "exts": [".js"]
+    }
+  ]
+}
