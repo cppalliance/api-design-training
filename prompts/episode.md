@@ -1,7 +1,7 @@
 ---
 name: episode
-title: API Design Training Episode Generator
-description: Generates one compiler-verified SFT and DPO training episode from a repository module using blind fresh readers, parallel candidate drafts, Docker compiler verification, and a strong judge.
+title: Unified API Design Training Episode Generator
+description: Generates one caller-first SFT and DPO training episode across Rust, C++, Python, and JavaScript using blind fresh readers, 5-way evidence classification, targeted edits via replace_in_file, offline Docker verification when available, and a deterministic 5-axis quality score.
 runvil: 0
 max_tool_iterations: 12
 uses: [mcp]
@@ -25,6 +25,18 @@ args:
       type: string
     language:
       type: string
+      enum: [rust, python, javascript, cpp]
+    module_format:
+      type: string
+      default: ""
+    pythonpath:
+      type: string
+      default: ""
+    test_paths:
+      type: array
+      items:
+        type: string
+      default: []
     public_surface:
       type: string
     private_impl:
@@ -39,14 +51,12 @@ args:
 
 ## Design Task
 
-You are designing a realistic evaluation brief for a fresh caller who has never seen this module's implementation.
+Using ONLY the public surface below, write a concise, realistic caller brief:
+1. One routine real-world task for an external caller using what is already exported (do NOT ask to add a new named function inside this module or header).
+2. One failure, error, invalid-input, timeout, cancellation, lifetime, move, mutation, or retry recovery scenario where the caller must know what already happened, what stays usable, and whether retrying is safe.
+3. One plausible small policy or requirement change callers might need next.
 
-Using ONLY the public surface below, write:
-1. One routine real-world task for an external CALLER using the existing module (do NOT ask to add a new named function inside this module; ask how a caller completes the job with what is already exported).
-2. One failure, error, invalid-input, or cancellation recovery scenario where the caller must know what already happened, what stays usable, and whether retrying is safe.
-3. One plausible small policy or requirement change that callers might need to handle next.
-
-Do not invent unrelated features, specify arbitrary output formatting nitpicks, or ask for speculative frameworks. Keep the brief concise, concrete, and answerable against this module.
+Keep the brief concrete and strictly grounded in the supplied declarations and docs.
 
 ---
 
@@ -56,11 +66,14 @@ Module: `{{args.crate}}` / `{{args.file_path}}` ({{args.language}})
 {{args.public_surface}}
 ```
 
-Call `submit_task` once with the brief.
+Call `submit_task` once.
 
 ```lua
 var.seed_id = args.seed_id
 var.module_label = args.crate .. "/" .. args.file_path
+var.verifier_name = prompt.section("/Language Profiles/" .. args.language .. "/Verifier"):gsub("^%s+", ""):gsub("%s+$", "")
+var.test_rules = prompt.section("/Language Profiles/" .. args.language .. "/Test Rules")
+var.has_verifier = (var.verifier_name ~= "none")
 
 messages:system(prompt.section("System"))
 messages:user(prose)
@@ -88,18 +101,17 @@ end)
 tools.offer(submit)
 models.loop(models.get("default", { max_tokens = 4096 }))
 if not var.task then error("submit_task produced no task brief") end
-log("task brief ready for " .. var.seed_id)
+log("task brief ready for " .. var.seed_id .. " (" .. args.language .. ", verifier=" .. var.verifier_name .. ")")
 ```
 
 ### System
 
-You craft concrete, realistic caller tasks strictly from a module's public declarations and doc comments.
+You craft concrete, realistic external-caller tasks strictly from a module's public declarations and doc comments.
 
 ## Blind Readers
 
 ```lua
 local lenses = prompt.section("Lenses", "list").items
-
 local results = tasks.fanout(models.get("default", { max_tokens = 8192 }), "RunReader", lenses)
 local predictions = json.array()
 for i, r in ipairs(results) do
@@ -122,9 +134,8 @@ log("collected " .. tostring(#predictions) .. " blind reader predictions")
 
 ### Lenses
 
-- Routine first-time caller trying to finish quickly and safely from docs alone.
-- Cautious systems caller checking failure, cancellation, partial state, and retry safety.
-- Maintainer adapting an existing caller to the plausible policy change without reading internals.
+- Routine caller trying to finish cleanly and safely from the public surface and docs alone.
+- Cautious systems caller checking failure, cancellation, lifetime, mutation, defaults, exceptions, and retry safety.
 
 ### RunReader
 
@@ -140,22 +151,20 @@ return execute("fresh-reader.md", {
 
 ## Compare Predictions
 
-Compare those predictions against documented promises, existing callers, tests and the implementation.
+Check every consequential blind-caller prediction against documented promises, real callers, and the full implementation.
 
-Distinguish five categories for every consequential point:
-- `documented_guarantee` - explicitly promised in public docs or types
-- `relied_on_undocumented` - callers rely on it, yet public docs omit it
+Distinguish five categories:
+- `documented_guarantee` - explicitly promised in public docs or signatures
+- `relied_on_undocumented` - callers rely on it, yet docs omit it
 - `incidental_detail` - true of today's code, not promised; callers should not depend on it
-- `active_defect` - code, docs or interface trap actively hurts a caller or breaks a sound contract
+- `active_defect` - real trap, lifetime/cancellation/mutation hazard, surprising default, split policy, implicit conversion, or code/doc mismatch hurting a caller
 - `open_question` - cannot be verified from the available material
 
-Group related symptoms under the decision behind them and keep independent issues separate. Follow values across calls to spot repeated conversions, hidden rules or split policy. Change one policy or representation on paper to see which callers and tests move together and who should own it.
-
-Focus on surprises and gaps that hurt a caller or block a likely change. If the existing design earns being kept, set `defect_found` to `false`. Do not invent lint nitpicks just to force a change.
+Group related symptoms under the single decision behind them and keep independent issues separate. Change one policy or representation on paper to see which callers and tests move together and who should own it. If the existing design earns being kept, set `defect_found` to `false`.
 
 ---
 
-Module: `{{var.module_label}}`
+Module: `{{var.module_label}}` ({{args.language}})
 
 **Task brief**
 
@@ -173,7 +182,7 @@ Module: `{{var.module_label}}`
 {{args.callers_summary}}
 ```
 
-**Private implementation**
+**Full implementation**
 
 ```{{args.language}}
 {{args.private_impl}}
@@ -189,7 +198,7 @@ messages:user(prose)
 
 local submit = tools.adhoc({
   name = "submit_comparison",
-  description = "Record verified surprises, root cause, and whether a real caller-visible defect exists.",
+  description = "Record verified API surprises, grouped causes, and defect assessment.",
   parameters = {
     type = "object",
     properties = {
@@ -205,23 +214,15 @@ local submit = tools.adhoc({
             caller_consequence = { type = "string" },
             source_location = { type = "string" },
             kind = { type = "string", enum = { "documented_guarantee", "relied_on_undocumented", "incidental_detail", "active_defect", "open_question" } },
-            defect_axis = { type = "string", enum = { "none", "guarantee_gap", "hidden_state", "retry_hazard", "repeated_caller_work", "split_policy", "misleading_name", "missing_validation", "type_gap" } },
+            defect_axis = { type = "string", enum = { "none", "guarantee_gap", "hidden_state", "lifetime_or_move", "cancellation_hazard", "retry_hazard", "silent_mutation", "implicit_conversion", "allocation_or_compile_cost", "misleading_default", "split_policy", "misleading_name", "missing_validation", "type_gap" } },
           },
           required = { "prediction", "actual", "caller_consequence", "source_location", "kind", "defect_axis" },
         },
       },
-      root_causes = {
-        type = "array",
-        description = "Grouped causes (one decision behind related symptoms; keep independent issues separate).",
-        items = { type = "string" },
-      },
-      open_questions = {
-        type = "array",
-        description = "Questions that still need evidence beyond what is shown.",
-        items = { type = "string" },
-      },
-      keep_design_argument = { type = "string", description = "The strongest honest reason to keep the existing design unchanged." },
-      verification_target = { type = "string", description = "Exact behavior a unit test on the existing module could assert to prove the defect (or empty if no defect)." },
+      root_causes = { type = "array", items = { type = "string" } },
+      open_questions = { type = "array", items = { type = "string" } },
+      keep_design_argument = { type = "string" },
+      verification_target = { type = "string" },
     },
     required = { "defect_found", "severity", "surprises", "root_causes", "open_questions", "keep_design_argument", "verification_target" },
     additionalProperties = false,
@@ -241,7 +242,7 @@ log("comparison done: defect_found=" .. tostring(var.comparison.defect_found) ..
 
 ### System
 
-You compare blind caller predictions against real implementation and callers. Distinguish real caller harm from cosmetic preferences. Set defect_found=false when the existing design earns being kept. Keep your internal reasoning concise and go straight to concrete evidence.
+You compare blind caller predictions against the real implementation and callers. Distinguish real caller harm from cosmetic preferences. Keep analysis tight and evidence-grounded.
 
 ## Draft Candidates
 
@@ -253,9 +254,9 @@ local strategies = {}
 for _, raw in ipairs(items) do
   local id, role = raw:match("^`([^`]+)`:%s*(.+)$")
   if not id or not role then
-    error("invalid strategy bullet (expected `- `id`: role`): " .. tostring(raw))
+    error("invalid strategy bullet: " .. tostring(raw))
   end
-  if var.comparison.defect_found or id == "keep_design" or id == "over_abstract_contrast" then
+  if var.comparison.defect_found or id == "keep_and_document" or id == "over_abstract_contrast" then
     strategies[#strategies + 1] = { id = id, role = role }
   end
 end
@@ -269,18 +270,10 @@ for i, r in ipairs(results) do
       decoded.strategy_id = strategies[i].id
       drafts[#drafts + 1] = decoded
     else
-      drafts[#drafts + 1] = {
-        strategy_id = strategies[i].id,
-        kind = "parse_error",
-        raw = r.text,
-      }
+      drafts[#drafts + 1] = { strategy_id = strategies[i].id, kind = "parse_error", raw = r.text }
     end
   else
-    drafts[#drafts + 1] = {
-      strategy_id = strategies[i].id,
-      kind = "worker_error",
-      raw = r.text or "",
-    }
+    drafts[#drafts + 1] = { strategy_id = strategies[i].id, kind = "worker_error", raw = r.text or "" }
   end
 end
 
@@ -291,19 +284,18 @@ log("drafted " .. tostring(#drafts) .. " candidates")
 
 ### Strategies
 
-- `minimal_fix`: Try existing operations first; if a code change is earned, propose the smallest caller-first fix that keeps needed representation changes free. Write a unit test in `adt_verify_tests` that reproduces the defect on the ORIGINAL unmodified module (fails via assertion or panic, NOT by referencing a brand-new symbol name) and passes after your fix.
-- `minimal_fix_alt`: Write an alternative minimal caller-first fix (or tighter boundary validation / contract enforcement inside the module) with a self-contained unit test that fails on the original implementation and passes after your fix. Avoid silent meaning shifts for existing callers.
-- `keep_design`: Test the strongest case for keeping the current interface unchanged (or clarifying docs alone). Show how a caller accomplishes the task today and explain why adding new surface would cost more than it prevents.
-- `over_abstract_contrast`: Propose a compact but over-abstracted refactor introducing 2 to 4 extra helper types, option structs, or traits for hypothetical future callers. Keep code concise so it contrasts caller simplicity against minimal designs without sprawling.
+- `minimal_fix`: Propose the smallest caller-first fix that prevents the defect without breaking callers unnecessarily. When a sandbox verifier is enabled, apply targeted edits with `replace_in_file` and supply a focused verification test. Include before-and-after caller code, silent meaning shifts, and tradeoffs.
+- `keep_and_document`: Make the strongest honest case for keeping the existing interface unchanged (or clarifying docs alone). Show how callers stay safe today and what incidental behavior remains unpromised.
+- `over_abstract_contrast`: Propose a compact over-engineered redesign adding 2 to 4 unnecessary helper types, wrappers, policy objects, or builders for hypothetical future callers. Text only (do not edit files). Keep it realistic enough to tempt a careless reviewer.
 
 ### RunDrafter
 
-Draft one candidate solution following the strategy below.
+Draft one Step 4 candidate following the strategy below.
 
 Strategy ID: `{{item.id}}`
 Instruction: {{item.role}}
 
-Module: `{{var.module_label}}`
+Module: `{{var.module_label}}` ({{args.language}})
 
 **Task brief**
 
@@ -321,15 +313,16 @@ Module: `{{var.module_label}}`
 {{args.private_impl}}
 ```
 
-Rules when `kind` is `"fix"`:
-- Do NOT rewrite the whole file. Apply targeted edits with `replace_in_file` (each `old_string` must match exactly once verbatim). Call `replace_in_file` multiple times for multiple edits. Preserve existing style, doc comments, and lint compliance.
-- `test_code` must contain one or more plain `#[test]` functions (NOT wrapped in `#[cfg(test)] mod ...`, because the sandbox wraps it in `#[cfg(test)] mod adt_verify_tests { use super::*; ... }`).
-- Whenever possible, write `test_code` so it compiles against BOTH the original file and your modified file and fails on the original due to the behavioral bug, wrong state, or missing invariant (not a missing function name).
-- When `kind` is `"keep_design"`, skip `replace_in_file` and set `test_code` and `test_name` to `""`.
+**Language verification rules**
+
+{{var.test_rules}}
 
 Call `submit_draft` once.
 
 ```lua
+local allow_edit = (var.has_verifier and item.id == "minimal_fix")
+local max_out = allow_edit and 12288 or 4096
+
 messages:system(prompt.section("System"))
 messages:user(prose)
 
@@ -362,118 +355,128 @@ end)
 
 local submit = tools.adhoc({
   name = "submit_draft",
-  description = "Submit one candidate fix or keep_design argument.",
+  description = "Submit one Step 4 candidate fix or keep_design argument.",
   parameters = {
     type = "object",
     properties = {
       kind = { type = "string", enum = { "fix", "keep_design" } },
       title = { type = "string" },
-      thinking = { type = "string", description = "Step-by-step caller-first reasoning tracing blind-caller prediction, root cause, smallest fix considered, and tradeoff." },
-      response = { type = "string", description = "Polished final answer citing source locations, caller consequence, tradeoff, before/after caller snippet, and verification test explanation." },
-      test_code = { type = "string", description = "Rust #[test] function body (without outer mod wrapper) when kind=fix, else empty string." },
-      test_name = { type = "string", description = "Exact name of the test function when kind=fix, else empty string." },
+      thinking = { type = "string" },
+      response = { type = "string" },
+      test_code = { type = "string" },
+      test_name = { type = "string" },
     },
     required = { "kind", "title", "thinking", "response", "test_code", "test_name" },
     additionalProperties = false,
   },
   stop = true,
 }, function(a)
-  local allow_edit = (item.id ~= "keep_design" and item.id ~= "keep_and_document" and item.id ~= "over_abstract_contrast")
-  if a.kind == "fix" and allow_edit then
+  if allow_edit and a.kind == "fix" then
     if edit_count == 0 then
       return nil, "call replace_in_file at least once before submitting kind=fix"
     end
     a.modified_content = content
   else
     a.modified_content = ""
+    if not var.has_verifier and item.id == "minimal_fix" then
+      -- Review-only languages (cpp) keep kind="fix" without a compiled patch.
+    elseif not allow_edit and a.kind == "fix" then
+      a.kind = "keep_design"
+    end
   end
   return json.encode(a)
 end)
 
-local allow_edit = (item.id ~= "keep_design" and item.id ~= "keep_and_document" and item.id ~= "over_abstract_contrast")
 if allow_edit then
   tools.offer({ replace, submit })
 else
   tools.offer(submit)
 end
-return models.loop(models.get("default", { max_tokens = 12288 }))
+return models.loop(models.get("default", { max_tokens = max_out }))
 ```
 
 #### System
 
-You draft software design review analyses and minimal, compilable patches grounded strictly in caller outcomes. Keep reasoning tight and concise (under 400 words for `thinking` and under 400 words for `response`); put effort into making `modified_content` and `test_code` compile and behave accurately.
+You draft concise, caller-first API design reviews and minimal edits grounded strictly in caller outcomes and evidence. Keep `thinking` and `response` crisp and accurate.
 
 ## Verify In Sandbox
 
 ```lua
-local verifier = mcp:tool("adt-sandbox", "verify_rust_patch")
-if verifier == nil then
-  error("MCP tool adt-sandbox/verify_rust_patch is unavailable; check RUNVIL_MCP_CONFIG")
-end
-
 local drafts = var.drafts
-for i = 1, #drafts do
-  local d = drafts[i]
-  if d.kind == "fix" and type(d.modified_content) == "string" and #d.modified_content > 0 and type(d.test_code) == "string" and #d.test_code > 0 then
-    local ok, raw = pcall(tools.call, verifier, {
-      seed_id = args.seed_id,
-      modified_content = d.modified_content,
-      test_code = d.test_code,
-      test_name = d.test_name or "",
-    })
-    if ok then
-      local dec_ok, receipt = pcall(json.decode, raw)
-      if dec_ok and type(receipt) == "table" then
-        d.receipt = receipt
+if not var.has_verifier then
+  for i = 1, #drafts do
+    drafts[i].receipt = { ok = true, gate_passed = false, gate_reason = "no_verifier_for_language" }
+  end
+  var.verified_drafts = drafts
+  store.write("verified_drafts.json", json.encode(drafts))
+  log("skipped sandbox verification for " .. args.language .. " (review-only)")
+else
+  local verifier = mcp:tool("adt-sandbox", var.verifier_name)
+  if verifier == nil then
+    error("MCP tool adt-sandbox/" .. var.verifier_name .. " is unavailable; check RUNVIL_MCP_CONFIG")
+  end
+  for i = 1, #drafts do
+    local d = drafts[i]
+    if d.kind == "fix" and type(d.modified_content) == "string" and #d.modified_content > 0 and type(d.test_code) == "string" and #d.test_code > 0 then
+      local ok, raw = pcall(tools.call, verifier, {
+        seed_id = args.seed_id,
+        modified_content = d.modified_content,
+        test_code = d.test_code,
+        test_name = d.test_name or "",
+      })
+      if ok then
+        local dec_ok, receipt = pcall(json.decode, raw)
+        if dec_ok and type(receipt) == "table" then
+          d.receipt = receipt
+        else
+          d.receipt = { ok = false, gate_passed = false, gate_reason = "invalid_receipt_json", raw = tostring(raw) }
+        end
       else
-        d.receipt = { ok = false, gate_passed = false, gate_reason = "invalid_receipt_json", raw = tostring(raw) }
+        d.receipt = { ok = false, gate_passed = false, gate_reason = "mcp_call_error", raw = tostring(raw) }
       end
     else
-      d.receipt = { ok = false, gate_passed = false, gate_reason = "mcp_call_error", raw = tostring(raw) }
+      d.receipt = { ok = true, gate_passed = false, gate_reason = "not_a_patch" }
     end
-  else
-    d.receipt = { ok = true, gate_passed = false, gate_reason = "not_a_patch" }
+    log("verified " .. tostring(d.strategy_id) .. ": " .. tostring(d.receipt.gate_reason))
   end
-  log("verified " .. tostring(d.strategy_id) .. ": " .. tostring(d.receipt.gate_reason))
+  var.verified_drafts = drafts
+  store.write("verified_drafts.json", json.encode(drafts))
 end
-
-var.verified_drafts = drafts
-store.write("verified_drafts.json", json.encode(drafts))
 ```
 
 ## Judge And Emit
 
-You are the final judge evaluating one API design training episode against the caller-first rubric.
+Evaluate the candidate drafts and their verification receipts (if a verifier ran for this language).
 
-**Hard gates (never override)**
+**Hard gates**
 
-1. Never choose a `"fix"` candidate unless its compiler receipt shows `gate_passed: true` (`original_test_failed: true`, `patched_test_passed: true`, and `existing_tests_passed: true`).
-2. If the only reason the original test failed is `original_failure_kind: "compile_error"` (for example, testing a brand-new method name rather than proving a defect against the existing interface), penalize that heavily: prefer `"keep_design"` or return `decision: "drop"` unless the missing API itself is undeniably required by the real caller task and existing callers cannot express it cleanly.
-3. Choose `"keep_design"` when no real defect survived comparison OR when every proposed fix adds more caller ceremony/migration cost than harm prevented. Restraint is a high-value positive training example!
-4. Reject the entire episode (`decision: "drop"`) if no candidate is trustworthy enough to train a model on.
-5. For `dpo_rejected`, pick the most **tempting plausible mistake** (for example: the `over_abstract_contrast` refactor that adds needless ceremony, a draft that invented a fake critique on a sound API, or a fix that failed the compiler gate). Do NOT pick a trivially empty or garbled `worker_error`. If no strong contrasting rejected response exists, leave `dpo_rejected` as `""`.
+1. When a sandbox verifier ran (`has_verifier: true`), never choose `accept_fix` unless the chosen candidate's receipt shows `gate_passed: true`.
+2. Choose `accept_keep_design` when no concrete defect hurts callers or when every fix adds more ceremony or migration cost than harm prevented.
+3. Choose `drop` if evidence is weak or all drafts are unreliable.
+4. For `dpo_rejected`, pick the most tempting flawed contrast (typically `over_abstract_contrast`, a flawed fix, or a draft that failed verification).
+5. Score the 3 judgment axes honestly (`true` or `false` only — Lua computes `verified_check`, `strong_contrast`, and total `quality_score` mechanically).
 
 ---
 
-Module: `{{var.module_label}}` ({{args.language}}, license: {{args.license}}, commit: {{args.commit}})
+Module: `{{var.module_label}}` ({{args.language}}, license: {{args.license}}, commit: {{args.commit}}, verifier: {{var.verifier_name}})
 
 **Task brief**
 
 {{var.task.task_brief}}
 
-**Comparison summary**
+**Comparison findings**
 
 ```json
 {{var.comparison_json}}
 ```
 
-**Candidate drafts and compiler receipts**
+**Candidate drafts and receipts**
 
 ```json
 {{var.drafts_summary_json}}
 ```
 
-Call `submit_verdict` once to finalize the episode.
+Call `submit_verdict` once.
 
 ```lua
 local summary = json.array()
@@ -496,7 +499,7 @@ messages:user(prose)
 
 local submit = tools.adhoc({
   name = "submit_verdict",
-  description = "Submit final judgment plus polished SFT and DPO outputs.",
+  description = "Submit final verdict, polished SFT/DPO text, and 3 judgment axes.",
   parameters = {
     type = "object",
     properties = {
@@ -505,11 +508,13 @@ local submit = tools.adhoc({
       rejected_strategy_id = { type = "string" },
       judge_notes = { type = "string" },
       rejected_reason = { type = "string" },
-      training_prompt = { type = "string", description = "Self-contained user prompt presenting the module's public surface, callers, implementation, and task for SFT/DPO training." },
-      chosen_thinking = { type = "string", description = "Concise working analysis from Steps 1-3 (fresh reader, compare with evidence, trace to causes) leading into Step 4." },
-      chosen_response = { type = "string", description = "Step 4 report ranked by mistakes prevented, work saved, and migration cost, stating either the exact change and its new or existing verification test or missing evidence needed, ending with what stays unchanged (including incidental behavior left unpromised) and why, plus open questions." },
-      dpo_rejected = { type = "string", description = "Complete rejected response for DPO contrast, or empty string if none qualifies." },
-      quality_score = { type = "integer", description = "1 (noisy/drop) to 5 (gold benchmark quality)." },
+      training_prompt = { type = "string" },
+      chosen_thinking = { type = "string", description = "Concise Steps 1-3 working analysis leading into Step 4." },
+      chosen_response = { type = "string", description = "Complete Step 4 report (never a placeholder or stub) ranked by mistakes prevented, work saved, and migration cost, ending with what stays unchanged (including incidental behavior left unpromised) and open questions." },
+      dpo_rejected = { type = "string", description = "Complete contrasting rejected response, or empty string if none qualifies." },
+      evidence_grounded = { type = "boolean", description = "True iff every consequential claim cites real source locations and matches actual code and callers." },
+      caller_first = { type = "boolean", description = "True iff Steps 1-4 are followed cleanly with unchanged items and open questions listed." },
+      no_over_engineering = { type = "boolean", description = "True iff the winning design adds only what the concrete caller task requires." },
     },
     required = {
       "decision",
@@ -521,15 +526,14 @@ local submit = tools.adhoc({
       "chosen_thinking",
       "chosen_response",
       "dpo_rejected",
-      "quality_score",
+      "evidence_grounded",
+      "caller_first",
+      "no_over_engineering",
     },
     additionalProperties = false,
   },
   stop = true,
 }, function(a)
-  if a.quality_score < 1 or a.quality_score > 5 then
-    return nil, "quality_score must be between 1 and 5"
-  end
   if a.decision ~= "drop" then
     local resp = (a.chosen_response or ""):gsub("^%s+", ""):gsub("%s+$", "")
     local upper = resp:upper()
@@ -549,17 +553,48 @@ tools.offer(submit)
 models.loop(models.get("strong", { max_tokens = 24576 }))
 if not var.verdict then error("submit_verdict produced no verdict") end
 
--- Hard mechanical safety check: never emit accept_fix without a passing compiler receipt.
+-- Hard mechanical safety check: never emit accept_fix without gate_passed=true when a verifier exists.
 local chosen_receipt = nil
 for i = 1, #var.verified_drafts do
   if var.verified_drafts[i].strategy_id == var.verdict.chosen_strategy_id then
     chosen_receipt = var.verified_drafts[i].receipt
   end
 end
-if var.verdict.decision == "accept_fix" and (not chosen_receipt or not chosen_receipt.gate_passed) then
+if var.has_verifier and var.verdict.decision == "accept_fix" and (not chosen_receipt or not chosen_receipt.gate_passed) then
   var.verdict.decision = "drop"
   var.verdict.judge_notes = "[auto-dropped: chosen fix lacked gate_passed=true] " .. (var.verdict.judge_notes or "")
 end
+
+-- Deterministic 5-axis quality breakdown (0..5).
+local verified_check = false
+if var.has_verifier then
+  if var.verdict.decision == "accept_fix" then
+    verified_check = (chosen_receipt ~= nil and chosen_receipt.gate_passed == true)
+  elseif var.verdict.decision == "accept_keep_design" then
+    verified_check = true
+  end
+end
+local rej_trim = (var.verdict.dpo_rejected or ""):gsub("^%s+", ""):gsub("%s+$", "")
+local resp_trim = (var.verdict.chosen_response or ""):gsub("^%s+", ""):gsub("%s+$", "")
+local strong_contrast = (#rej_trim >= 80 and rej_trim ~= resp_trim)
+
+local breakdown = {
+  evidence_grounded = (var.verdict.evidence_grounded == true),
+  caller_first = (var.verdict.caller_first == true),
+  no_over_engineering = (var.verdict.no_over_engineering == true),
+  verified_check = verified_check,
+  strong_contrast = strong_contrast,
+}
+local score = 0
+if var.verdict.decision ~= "drop" then
+  if breakdown.evidence_grounded then score = score + 1 end
+  if breakdown.caller_first then score = score + 1 end
+  if breakdown.no_over_engineering then score = score + 1 end
+  if breakdown.verified_check then score = score + 1 end
+  if breakdown.strong_contrast then score = score + 1 end
+end
+var.verdict.quality_breakdown = breakdown
+var.verdict.quality_score = score
 
 local output = {
   seed_id = args.seed_id,
@@ -570,6 +605,7 @@ local output = {
   crate = args.crate,
   file_path = args.file_path,
   language = args.language,
+  compiled_verified = var.has_verifier,
   task = var.task,
   predictions = var.predictions,
   comparison = var.comparison,
@@ -582,4 +618,56 @@ return json.encode(output)
 
 ### System
 
-You are a principal library author judging API design review episodes. Reward caller simplicity, verified behavioral defects, minimal fixes, and calibrated restraint. Penalize over-engineering, lint noise, and unverified claims. Keep internal reasoning brief and decisive: trust the compiler receipts, do not re-derive every draft from scratch, and keep `chosen_thinking` and `chosen_response` crisp and sharp (no bloated repetition).
+You are a principal library author judging API design review episodes across languages. Reward caller simplicity, explicit failure/lifetime/cancellation/retry semantics, minimal surface, and verified receipts. Penalize over-engineering, ungrounded claims, and hiding uncertainty. Keep internal reasoning brief and write complete, sharp `chosen_thinking` and `chosen_response` text with no placeholders.
+
+## Language Profiles
+
+### rust
+
+#### Verifier
+
+verify_rust_patch
+
+#### Test Rules
+
+- When `minimal_fix` submits `kind="fix"`, apply targeted edits with `replace_in_file` (do NOT rewrite the whole file). Preserve style, doc comments, and lint compliance.
+- `test_code` must contain one or more plain `#[test]` functions (NOT wrapped in `#[cfg(test)] mod ...`, because the sandbox wraps it in `#[cfg(test)] mod adt_verify_tests { use super::*; ... }`).
+- Write `test_code` so it compiles against BOTH the original file and your modified file and fails on the original by assertion or panic (not a missing symbol name).
+- When `kind` is `"keep_design"`, skip `replace_in_file` and set `test_code` and `test_name` to `""`.
+
+### python
+
+#### Verifier
+
+verify_python_patch
+
+#### Test Rules
+
+- When `minimal_fix` submits `kind="fix"`, apply targeted edits with `replace_in_file` (do NOT rewrite the whole file).
+- `test_code` must be a self-contained `pytest` file importing the real module (no network access — the sandbox runs with `--network=none`).
+- Write `test_code` so it executes against BOTH the original file and your modified file and fails on the original by assertion or runtime exception (not an `ImportError` on a brand-new symbol).
+- When `kind` is `"keep_design"`, skip `replace_in_file` and set `test_code` and `test_name` to `""`.
+
+### javascript
+
+#### Verifier
+
+verify_js_patch
+
+#### Test Rules
+
+- When `minimal_fix` submits `kind="fix"`, apply targeted edits with `replace_in_file` (do NOT rewrite the whole file).
+- `test_code` must use Node 22 built-ins (`node:test`, `node:assert/strict`) only and import `./<file_path>` (matching the repo's ESM or CommonJS format). No network access (`--network=none`).
+- Write `test_code` so it executes against BOTH the original file and your modified file and fails on the original by assertion or runtime error (not a `SyntaxError` or missing export).
+- When `kind` is `"keep_design"`, skip `replace_in_file` and set `test_code` and `test_name` to `""`.
+
+### cpp
+
+#### Verifier
+
+none
+
+#### Test Rules
+
+- This language is currently review-only (no automated compiler sandbox runs). Do NOT call `replace_in_file`.
+- Put a small self-contained C++20 verification or compile-fail snippet inside `test_code` (and its name in `test_name`) when proposing a fix, and note clearly in `response` that it is uncompiled review evidence.
