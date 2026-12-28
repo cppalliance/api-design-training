@@ -124,6 +124,14 @@ whose first language may not be English.
   candidate does not mean the underlying API idea is wrong.
 - **Grow this comment as we learn.** Whenever a small test proves a better
   pattern, record both the rule and the reason here.
+- **Keep `Design Task` to one short 3-bullet system prompt.** Longer rules made
+  smaller models drop backticks. Naming the exact forbidden guesses (undefined
+  behavior, crashes, empty optionals, thread safety) stopped hallucinated
+  failures across all 4 languages.
+- **Match each step to the model that follows its rules.** In our 4-model by
+  4-language `Design Task` test, `strong` (`Ornith-1.0-35B`) stayed clean on
+  all 4 languages in 9.8s on average with zero hallucinated failures, while
+  `fast` (`Nemotron`) dropped backticks on 3 of 4 languages.
 
 ---
 
@@ -203,6 +211,16 @@ Module: `{{module_label}}` ({{language}})
 
 ## Design Task
 
+* Use backticks for types, symbols, and method names.
+* Put full signatures or multi-step call expressions in language-tagged fenced
+  code blocks with connecting prose.
+* Never claim undefined behavior, crashes, empty optionals, or thread safety
+  unless the declarations state it.
+
+```lua
+messages:system(prose)
+```
+
 Using ONLY the public surface below, write a concise external-caller brief
 using what is ALREADY exported (do not ask to add a new method, function, or
 overload inside the module):
@@ -212,10 +230,6 @@ overload inside the module):
    mutation, or retry scenario. If a doc comment already promises a guard,
    frame it as verifying that guarantee rather than claiming it crashes.
 3. One plausible small requirement change callers might need next.
-
-Backtick individual types, symbols, and method names (one or two inline); put
-full signatures or multi-step call expressions in language-tagged fenced code
-blocks with connecting prose.
 
 Module: `{{var.module_label}}` ({{args.language}})
 
@@ -234,7 +248,6 @@ var.verifier_name, var.test_rules = lib.profile(
 )
 var.has_verifier = (var.verifier_name ~= "none")
 
-messages:system(prompt.section("System"))
 messages:user(prose)
 
 lib.offer_tool("submit_task", "Save the three-part caller brief.", {
@@ -250,14 +263,9 @@ lib.offer_tool("submit_task", "Save the three-part caller brief.", {
   return "ok"
 end, { stop = true })
 
-lib.loop_with_retry("fast", 4096, 8192, 2)
+lib.loop_with_retry("strong", 4096, 8192, 2)
 if not var.task then error("submit_task produced no task brief") end
 ```
-
-### System
-
-You craft concrete, realistic external-caller tasks strictly from public
-declarations and doc comments.
 
 ## Blind Readers
 
