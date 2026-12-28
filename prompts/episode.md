@@ -157,6 +157,14 @@ whose first language may not be English.
   beat `thinking = false` on both quote fidelity (**33/34 = 97.1%** vs 88.2%)
   and conciseness (**74L / 388w** vs 84L / 508w) in 9.5s total.
 
+- **Keep diverse models; anchor the bar with "default to keep".** In a clean
+  12-good vs 12-bad calibration (192 calls, 6 languages), `fast` (`Nemotron`)
+  flipped from **0% specificity / 87.5% change** on a neutral prompt to
+  **91.7% specificity / 75% precision / 58.3% balanced accuracy** under a
+  "default to keep unless quoting a concrete bug" bar. Each model caught real
+  bugs the others missed (union **5/12 caught, 1/12 false positive = 83%
+  precision**).
+
 **How we keep outputs honest and aligned**
 
 - **Blind first.** Fresh readers never see private code, tests, or history.

@@ -22,7 +22,11 @@ BAD_MSG = re.compile(
     r"dependabot|merge|revert|cherry picked|wip|changelog|license)\b",
     re.I,
 )
-TEST_PATH = re.compile(r"(^|/)(tests?|testing|e2e|examples?|benches|docs?|fuzz)(/|$)|_test\.go$|\.test\.|\.spec\.|test_.*\.py$", re.I)
+TEST_PATH = re.compile(
+    r"(^|/)(tests?|testing|e2e|examples?|benches|docs?|fuzz|scripts?)(/|$)|"
+    r"_test\.go$|\.test\.|\.spec\.|test_.*\.py$|(?:^|/)(setup|conftest|__init__|version)\.py$",
+    re.I,
+)
 
 
 def ensure_history(repo_dir: Path, url: str, depth: int = 300) -> str:

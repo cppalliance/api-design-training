@@ -95,7 +95,14 @@ def extract_source(src: dict[str, object], cache_dir: Path, out_dir: Path, limit
     candidates: list[Path] = []
     for p in sorted(target.rglob(f"*{ext}")):
         name_l = p.name.lower()
-        if any(tok in name_l for tok in (".fixed", "valid", ".stderr", ".stdout", "test_")):
+        if any(
+            tok in name_l
+            for tok in (
+                ".fixed", "valid", ".stderr", ".stdout", "test_",
+                "negative", "annotreach", "allow_attributes", "good",
+                "clean", "unused", "ignore", "suppress",
+            )
+        ):
             continue
         if prefer_fixed and not p.with_name(p.stem + ".fixed").is_file() and not p.with_suffix(".fixed").is_file():
             continue
