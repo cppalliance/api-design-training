@@ -146,7 +146,6 @@ log("collected " .. tostring(#predictions) .. " cross-family blind reader predic
 
 - `creative`: Routine caller trying to finish cleanly and safely from the public surface and docs alone.
 - `fast`: Cautious systems caller checking failure, cancellation, lifetime, mutation, defaults, exceptions, and retry safety.
-- `small`: Maintainer adapting an existing caller to the plausible requirement change without reading internals.
 
 ### RunReader
 

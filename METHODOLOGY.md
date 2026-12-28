@@ -13,7 +13,7 @@ This document explains how `api-design-training` constructs, verifies, scores, a
 - Upstream source trees are never vendored into Git. Every batch is defined by a manifest under `manifests/` recording repo URL, 40-character commit SHA, SPDX license (`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `BSL-1.0`), and target file paths.
 - Upstream repositories are fetched into gitignored `cache/repos/` at extraction time.
 - Every generation run writes `out/<run>/run_meta.json` recording the UTC completion timestamp, commit SHA of this repository, prompt name, relative seeds directory, `prompts/runvil.toml` model bindings, CLI flags, Docker sandbox images, and decision counts.
-- Default generation models are permissively licensed open-weight models (`unsloth/unsloth/gemma-4-26B-A4B-it-GGUF` Apache-2.0 for drafting and blind readers; `unsloth/unsloth/Ornith-1.5-122B-GGUF` MIT for judging). Closed-API outputs are excluded from published datasets.
+- Default generation models are permissively licensed open-weight models (`unsloth/unsloth/gemma-4-26B-A4B-it-GGUF` Apache-2.0, `unsloth/unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF` OpenMDW-1.1, `unsloth/unsloth/Ornith-1.0-35B-GGUF` MIT, and self-hosted `runpod/deepseek-v4-flash`). Closed-API outputs are excluded from published datasets.
 
 ## Episode Protocol
 
