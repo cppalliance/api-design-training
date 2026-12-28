@@ -3,7 +3,7 @@ name: js-episode
 title: JavaScript API Design Training Episode Generator
 description: Generates one node:test-verified SFT and DPO training episode from a JavaScript module using blind fresh readers, parallel candidate drafts, offline Docker node verification, and a strong judge.
 runvil: 0
-max_tool_iterations: 6
+max_tool_iterations: 12
 uses: [mcp]
 prompts: [fresh-reader.md]
 args:
@@ -269,7 +269,7 @@ log("drafted " .. tostring(#drafts) .. " candidates")
 
 ### Strategies
 
-- `minimal_fix`: Propose the smallest caller-first JS fix that prevents the defect without breaking existing callers unnecessarily. Provide the complete replacement contents for the target file and a self-contained `node:test` file using `node:assert/strict` that fails via assertion or thrown error on the ORIGINAL unmodified module and passes after your fix.
+- `minimal_fix`: Propose the smallest caller-first JS fix that prevents the defect without breaking existing callers unnecessarily. Edit the target file with `replace_in_file` and provide a self-contained `node:test` file using `node:assert/strict` that fails via assertion or thrown error on the ORIGINAL unmodified module and passes after your fix.
 - `keep_and_document`: Make the strongest honest case for keeping the existing interface unchanged (or clarifying JSDoc alone). Show how a caller stays safe today and what incidental behavior remains unpromised.
 - `over_abstract_contrast`: Propose a compact over-engineered JS refactor adding 2 to 4 extra wrapper classes, strategy maps, option builders, or factories for hypothetical future callers. Keep it realistic enough to tempt a careless reviewer.
 
@@ -299,16 +299,43 @@ Module: `{{var.module_label}}` ({{args.module_format}})
 ```
 
 Rules when `kind` is `"fix"`:
-- `modified_content` must be the complete, valid replacement contents of `{{args.file_path}}`.
+- Do NOT rewrite the whole file. Apply targeted edits with `replace_in_file` (each `old_string` must match exactly once verbatim). Call `replace_in_file` multiple times for multiple edits.
 - `test_code` must use Node 22 built-ins (`node:test`, `node:assert/strict`) only and import `./{{args.file_path}}` (ESM `import` for `esm`, CommonJS `require` for `cjs`). No network access (`--network=none`).
 - Write `test_code` so it executes against BOTH the original file and your modified file and fails on the original via an assertion or runtime behavior bug (not a SyntaxError or missing export).
-- When `kind` is `"keep_design"`, set `modified_content`, `test_code`, and `test_name` to `""`.
+- When `kind` is `"keep_design"`, skip `replace_in_file` and set `test_code` and `test_name` to `""`.
 
 Call `submit_draft` once.
 
 ```lua
 messages:system(prompt.section("System"))
 messages:user(prose)
+
+local content = args.private_impl
+local edit_count = 0
+
+local replace = tools.adhoc({
+  name = "replace_in_file",
+  description = "Replace one exact unique substring in the target file. Call multiple times for multiple edits.",
+  parameters = {
+    type = "object",
+    properties = {
+      old_string = { type = "string", description = "Exact verbatim text to replace (must match once)." },
+      new_string = { type = "string", description = "Replacement text." },
+    },
+    required = { "old_string", "new_string" },
+    additionalProperties = false,
+  },
+}, function(a)
+  if a.old_string == "" then return nil, "old_string must be non-empty" end
+  local first, last = content:find(a.old_string, 1, true)
+  if not first then return nil, "old_string not found in file; copy exact verbatim text" end
+  if content:find(a.old_string, last + 1, true) then
+    return nil, "old_string matched more than once; include more surrounding lines"
+  end
+  content = content:sub(1, first - 1) .. a.new_string .. content:sub(last + 1)
+  edit_count = edit_count + 1
+  return "replaced (edit #" .. tostring(edit_count) .. ")"
+end)
 
 local submit = tools.adhoc({
   name = "submit_draft",
@@ -320,20 +347,27 @@ local submit = tools.adhoc({
       title = { type = "string" },
       thinking = { type = "string" },
       response = { type = "string" },
-      modified_content = { type = "string" },
       test_code = { type = "string" },
       test_name = { type = "string" },
     },
-    required = { "kind", "title", "thinking", "response", "modified_content", "test_code", "test_name" },
+    required = { "kind", "title", "thinking", "response", "test_code", "test_name" },
     additionalProperties = false,
   },
   stop = true,
 }, function(a)
+  if a.kind == "fix" then
+    if edit_count == 0 then
+      return nil, "call replace_in_file at least once before submitting kind=fix"
+    end
+    a.modified_content = content
+  else
+    a.modified_content = ""
+  end
   return json.encode(a)
 end)
 
-tools.offer(submit)
-return models.loop(models.get("default", { max_tokens = 16384 }))
+tools.offer({ replace, submit })
+return models.loop(models.get("default", { max_tokens = 8192 }))
 ```
 
 #### System

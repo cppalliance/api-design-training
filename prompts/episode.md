@@ -3,7 +3,7 @@ name: episode
 title: API Design Training Episode Generator
 description: Generates one compiler-verified SFT and DPO training episode from a repository module using blind fresh readers, parallel candidate drafts, Docker compiler verification, and a strong judge.
 runvil: 0
-max_tool_iterations: 8
+max_tool_iterations: 12
 uses: [mcp]
 prompts: [fresh-reader.md]
 args:
@@ -319,17 +319,44 @@ Module: `{{var.module_label}}`
 {{args.private_impl}}
 ```
 
-Rules for `modified_content` and `test_code` when `kind` is `"fix"`:
-- `modified_content` must be the complete, valid replacement contents of `{{args.file_path}}` (preserve existing code style, doc comments, and lint compliance, including no `unwrap()`/`expect()` in library code if the crate forbids them).
+Rules when `kind` is `"fix"`:
+- Do NOT rewrite the whole file. Apply targeted edits with `replace_in_file` (each `old_string` must match exactly once verbatim). Call `replace_in_file` multiple times for multiple edits. Preserve existing style, doc comments, and lint compliance.
 - `test_code` must contain one or more plain `#[test]` functions (NOT wrapped in `#[cfg(test)] mod ...`, because the sandbox wraps it in `#[cfg(test)] mod adt_verify_tests { use super::*; ... }`).
 - Whenever possible, write `test_code` so it compiles against BOTH the original file and your modified file and fails on the original due to the behavioral bug, wrong state, or missing invariant (not a missing function name).
-- When `kind` is `"keep_design"`, set `modified_content` and `test_code` to `""`.
+- When `kind` is `"keep_design"`, skip `replace_in_file` and set `test_code` and `test_name` to `""`.
 
 Call `submit_draft` once.
 
 ```lua
 messages:system(prompt.section("System"))
 messages:user(prose)
+
+local content = args.private_impl
+local edit_count = 0
+
+local replace = tools.adhoc({
+  name = "replace_in_file",
+  description = "Replace one exact unique substring in the target file. Call multiple times for multiple edits.",
+  parameters = {
+    type = "object",
+    properties = {
+      old_string = { type = "string", description = "Exact verbatim text to replace (must match once)." },
+      new_string = { type = "string", description = "Replacement text." },
+    },
+    required = { "old_string", "new_string" },
+    additionalProperties = false,
+  },
+}, function(a)
+  if a.old_string == "" then return nil, "old_string must be non-empty" end
+  local first, last = content:find(a.old_string, 1, true)
+  if not first then return nil, "old_string not found in file; copy exact verbatim text" end
+  if content:find(a.old_string, last + 1, true) then
+    return nil, "old_string matched more than once; include more surrounding lines"
+  end
+  content = content:sub(1, first - 1) .. a.new_string .. content:sub(last + 1)
+  edit_count = edit_count + 1
+  return "replaced (edit #" .. tostring(edit_count) .. ")"
+end)
 
 local submit = tools.adhoc({
   name = "submit_draft",
@@ -341,20 +368,27 @@ local submit = tools.adhoc({
       title = { type = "string" },
       thinking = { type = "string", description = "Step-by-step caller-first reasoning tracing blind-caller prediction, root cause, smallest fix considered, and tradeoff." },
       response = { type = "string", description = "Polished final answer citing source locations, caller consequence, tradeoff, before/after caller snippet, and verification test explanation." },
-      modified_content = { type = "string", description = "Complete replacement contents for the target file when kind=fix, else empty string." },
       test_code = { type = "string", description = "Rust #[test] function body (without outer mod wrapper) when kind=fix, else empty string." },
       test_name = { type = "string", description = "Exact name of the test function when kind=fix, else empty string." },
     },
-    required = { "kind", "title", "thinking", "response", "modified_content", "test_code", "test_name" },
+    required = { "kind", "title", "thinking", "response", "test_code", "test_name" },
     additionalProperties = false,
   },
   stop = true,
 }, function(a)
+  if a.kind == "fix" then
+    if edit_count == 0 then
+      return nil, "call replace_in_file at least once before submitting kind=fix"
+    end
+    a.modified_content = content
+  else
+    a.modified_content = ""
+  end
   return json.encode(a)
 end)
 
-tools.offer(submit)
-return models.loop(models.get("default", { max_tokens = 12288 }))
+tools.offer({ replace, submit })
+return models.loop(models.get("default", { max_tokens = 8192 }))
 ```
 
 #### System
