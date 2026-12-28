@@ -307,9 +307,9 @@ log("drafted " .. tostring(#drafts) .. " candidates")
 
 ### Strategies
 
-- `minimal_fix`: Propose the smallest caller-first fix that prevents the defect without breaking callers unnecessarily. When a sandbox verifier is enabled, apply targeted edits with `replace_in_file` and supply a focused verification test. Include before-and-after caller code, silent meaning shifts, and tradeoffs.
+- `minimal_fix`: Propose the smallest caller-first fix that prevents the defect without breaking callers unnecessarily. When a sandbox verifier is enabled, apply targeted edits with `replace_in_file` (preserving existing indentation and whitespace so `lines_changed` reflects only the semantic edit) and supply a focused runtime verification test. Include before-and-after caller code, silent meaning shifts, and tradeoffs.
 - `keep_and_document`: Make the strongest honest case for keeping the existing interface unchanged (or clarifying docs alone). Show how callers stay safe today and what incidental behavior remains unpromised.
-- `over_abstract_contrast`: Propose a compact over-engineered redesign adding 2 to 4 unnecessary helper types, wrappers, policy objects, or builders for hypothetical future callers. Text only (do not edit files). Keep it realistic enough to tempt a careless reviewer.
+- `over_abstract_contrast`: Propose a compact over-engineered redesign adding 2 to 4 unnecessary helper types, wrappers, policy objects, or builders for hypothetical future callers. Text only (do not edit files). Show ONLY a compact 15-to-30-line illustrative snippet of the added types/wrappers — NEVER paste the original file or full module. Keep it realistic enough to tempt a careless reviewer.
 
 ### RunDrafter
 
@@ -583,9 +583,15 @@ local submit = tools.adhoc({
 }, function(a)
   if a.decision ~= "drop" then
     local resp = (a.chosen_response or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    local rej = (a.dpo_rejected or "")
     local upper = resp:upper()
     if #resp < 80 or upper == "PLACEHOLDER" or upper:find("PLACEHOLDER", 1, true) then
       return nil, "chosen_response must contain the complete Step 4 report, never a placeholder or stub"
+    end
+    for _, leak in ipairs({ "</parameter>", "<parameter=", "```,thinking:" }) do
+      if resp:find(leak, 1, true) or rej:find(leak, 1, true) then
+        return nil, "remove leaked tool/thinking marker " .. leak .. " from chosen_response and dpo_rejected"
+      end
     end
     local prompt_txt = (a.training_prompt or ""):gsub("^%s+", ""):gsub("%s+$", "")
     if #prompt_txt < 40 then
@@ -613,12 +619,22 @@ for i = 1, #var.verified_drafts do
     rejected_draft = d
   end
 end
--- Keep dpo_rejected consistent with rejected_strategy_id whenever that draft has prose.
+-- Keep dpo_rejected consistent with rejected_strategy_id whenever that draft has clean prose.
 if rejected_draft and type(rejected_draft.response) == "string" then
   local dr = rejected_draft.response:gsub("^%s+", ""):gsub("%s+$", "")
-  if #dr >= 80 then
+  if #dr >= 80 and not dr:find("</parameter>", 1, true) and not dr:find("<parameter=", 1, true) and not dr:find("```,thinking:", 1, true) then
     var.verdict.dpo_rejected = dr
   end
+end
+-- Keep only the winning fix's modified_content so review cards can render its unified diff.
+local chosen_draft = nil
+for i = 1, #var.verified_drafts do
+  if var.verified_drafts[i].strategy_id == var.verdict.chosen_strategy_id then
+    chosen_draft = var.verified_drafts[i]
+  end
+end
+if var.verdict.decision == "accept_fix" and chosen_draft and type(chosen_draft.modified_content) == "string" and #chosen_draft.modified_content > 0 then
+  var.verdict.chosen_modified_content = chosen_draft.modified_content
 end
 if var.has_verifier and var.verdict.decision == "accept_fix" and (not chosen_receipt or not chosen_receipt.gate_passed) then
   var.verdict.decision = "drop"
@@ -686,7 +702,13 @@ return json.encode(output)
 
 ### System
 
-You are a principal library author judging API design review episodes across languages. Reward caller simplicity, explicit failure/lifetime/cancellation/retry semantics, minimal surface, and verified receipts. Penalize over-engineering, ungrounded claims, and hiding uncertainty. Think briefly (at most 5 short bullets), then call `submit_verdict` immediately with complete, sharp `chosen_thinking` and `chosen_response` text and no placeholders.
+You are a principal library author judging API design review episodes across languages. Reward caller simplicity, explicit failure/lifetime/cancellation/retry semantics, minimal surface, and verified receipts. Penalize over-engineering, ungrounded claims, and hiding uncertainty. Rules for clean review cards:
+- Never write "Verification confirms" or "already verified" when no sandbox test ran.
+- Never reference bare "Candidate 2" or "Candidate 3"; name and briefly summarize each alternative inline.
+- Never make absolute claims like "no public API can construct X" when struct fields are public; say "no library constructor or deserializer produces X".
+- Never endorse the same edit inside both `chosen_response` and `dpo_rejected`.
+- Never emit XML tags or `thinking:` markers inside tool arguments.
+Think briefly (at most 5 short bullets), then call `submit_verdict` immediately with complete, sharp `chosen_thinking` and `chosen_response` text and no placeholders.
 
 ## Language Profiles
 

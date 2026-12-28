@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -201,7 +203,96 @@ def _format_quality(verdict: dict[str, object]) -> str:
     return f"**{score}/5** (legacy score, no breakdown)"
 
 
-def render_review_card(episode: dict[str, object], _seed: dict[str, object]) -> str:
+ARTIFACT_RE = re.compile(r"</?parameter\b|```,thinking:|<function_calls>|<invoke\b", re.IGNORECASE)
+
+
+def has_prose_artifact(text: str) -> bool:
+    return bool(ARTIFACT_RE.search(text or ""))
+
+
+def _demote_h2(text: str) -> str:
+    lines = []
+    in_fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            lines.append(line)
+            continue
+        if not in_fence and line.startswith("## "):
+            lines.append("### " + line[3:])
+        else:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def _trim_oversized_rejected(text: str, max_code_lines: int = 45) -> str:
+    """Collapse giant pasted source blocks in Rejected so cards stay 1-minute readable."""
+    out: list[str] = []
+    buf: list[str] = []
+    in_fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            if not in_fence:
+                in_fence = True
+                buf = [line]
+            else:
+                in_fence = False
+                buf.append(line)
+                body_lines = buf[1:-1]
+                if len(body_lines) > max_code_lines:
+                    keep = max_code_lines // 2
+                    omitted = len(body_lines) - keep - 10
+                    out.append(buf[0])
+                    out.extend(body_lines[:keep])
+                    out.append(f"// ... ({omitted} lines omitted for 1-minute review card; see raw log) ...")
+                    out.extend(body_lines[-10:])
+                    out.append(buf[-1])
+                else:
+                    out.extend(buf)
+                buf = []
+            continue
+        if in_fence:
+            buf.append(line)
+        else:
+            out.append(line)
+    if buf:
+        out.extend(buf)
+    return "\n".join(out)
+
+
+def _clean_card_prose(text: object, *, is_rejected: bool = False) -> str:
+    s = _clean_text(text, 0)
+    # Strip trailing leaked tool-call XML or thinking markers for readability.
+    for marker in ("</parameter>", "<parameter=", "```,thinking:"):
+        idx = s.find(marker)
+        if idx >= 0:
+            s = s[:idx].rstrip() + "\n\n*(truncated leaked model artifact; see raw log)*"
+            break
+    if is_rejected:
+        s = _trim_oversized_rejected(s)
+    return _demote_h2(s)
+
+
+def _unified_diff_block(old: str, new: str, file_path: str, max_lines: int = 60) -> str:
+    diff = list(
+        difflib.unified_diff(
+            old.splitlines(),
+            new.splitlines(),
+            fromfile=f"a/{file_path}",
+            tofile=f"b/{file_path}",
+            lineterm="",
+            n=2,
+        )
+    )
+    if not diff:
+        return ""
+    truncated = len(diff) > max_lines
+    shown = diff[:max_lines]
+    block = "```diff\n" + "\n".join(shown) + ("\n... (diff truncated; see raw log)" if truncated else "") + "\n```"
+    return block
+
+
+def render_review_card(episode: dict[str, object], seed: dict[str, object]) -> str:
     verdict = episode.get("verdict") or {}
     task = episode.get("task") or {}
     drafts = episode.get("drafts") or []
@@ -224,7 +315,7 @@ def render_review_card(episode: dict[str, object], _seed: dict[str, object]) -> 
         "",
         f"- **Routine:** {_table_cell(task.get('routine_task', ''), 0)}",
         f"- **Failure:** {_table_cell(task.get('failure_scenario', ''), 0)}",
-        f"- **Change:** {_table_cell(task.get('policy_change', ''), 0)}",
+        f"- **Hypothetical next change (for callers):** {_table_cell(task.get('policy_change', ''), 0)}",
         "",
     ]
 
@@ -254,13 +345,27 @@ def render_review_card(episode: dict[str, object], _seed: dict[str, object]) -> 
     lines += [
         "## Winner (teach this)",
         "",
-        _clean_text(verdict.get("chosen_response", "")),
+        _clean_card_prose(verdict.get("chosen_response", "")),
         "",
+    ]
+    chosen_mod = str(verdict.get("chosen_modified_content") or (chosen_draft or {}).get("modified_content") or "")
+    orig_impl = str(seed.get("private_impl") or "")
+    if decision == "accept_fix" and chosen_mod and orig_impl and chosen_mod != orig_impl:
+        diff_block = _unified_diff_block(orig_impl, chosen_mod, str(episode.get("file_path", "")))
+        if diff_block:
+            lines += [
+                "### Source diff",
+                "",
+                diff_block,
+                "",
+            ]
+
+    lines += [
         "## Rejected (do not teach this)",
         "",
         f"**Why rejected:** {_clean_text(verdict.get('rejected_reason', ''))}",
         "",
-        _clean_text(verdict.get("dpo_rejected", "(none emitted)")),
+        _clean_card_prose(verdict.get("dpo_rejected", "(none emitted)"), is_rejected=True),
         "",
         "## Your verdict",
         "",
@@ -304,6 +409,11 @@ def rebuild_jsonl(out_dir: Path, seeds_dir: Path, min_quality: int = 4) -> Count
         if decision in ("accept_fix", "accept_keep_design"):
             if quality < min_quality:
                 stats["below_min_quality"] += 1
+                continue
+            chosen_resp = str(verdict.get("chosen_response", ""))
+            rejected_raw = str(verdict.get("dpo_rejected", "")).strip()
+            if has_prose_artifact(chosen_resp) or has_prose_artifact(rejected_raw):
+                stats["hygiene_filtered"] += 1
                 continue
             meta = {
                 "seed_id": seed_id,
