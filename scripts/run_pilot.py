@@ -12,9 +12,92 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
 from pathlib import Path
+
+
+def _repo_commit(repo_root: Path) -> str:
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+        return proc.stdout.strip()
+    except (subprocess.SubprocessError, OSError):
+        return "unknown"
+
+
+def _read_models_config(prompts_dir: Path) -> dict[str, str]:
+    toml_path = prompts_dir / "runvil.toml"
+    if not toml_path.is_file():
+        return {}
+    try:
+        data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
+        models = data.get("models")
+        return {str(k): str(v) for k, v in models.items()} if isinstance(models, dict) else {}
+    except (tomllib.TOMLDecodeError, OSError):
+        return {}
+
+
+def _rel_label(path: Path, repo_root: Path) -> str:
+    try:
+        return path.resolve().relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        return path.name
+
+
+def write_run_meta(
+    out_dir: Path,
+    repo_root: Path,
+    prompts_dir: Path,
+    seeds_dir: Path,
+    manifest: dict[str, object],
+    prompt_name: str,
+    jobs: int,
+    limit: int,
+    timeout: int,
+    docker_image: str,
+    stats: Counter[str],
+    errors: int,
+) -> Path:
+    sft_path = out_dir / "sft.jsonl"
+    dpo_path = out_dir / "dpo.jsonl"
+    sft_rows = len(sft_path.read_text(encoding="utf-8").splitlines()) if sft_path.is_file() else 0
+    dpo_rows = len(dpo_path.read_text(encoding="utf-8").splitlines()) if dpo_path.is_file() else 0
+    meta = {
+        "completed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "repo_commit": _repo_commit(repo_root),
+        "prompt_name": prompt_name,
+        "seeds_dir": _rel_label(seeds_dir, repo_root),
+        "manifest_name": manifest.get("name", ""),
+        "language": manifest.get("language", ""),
+        "seed_count": manifest.get("count", len(manifest.get("seeds") or [])),
+        "models": _read_models_config(prompts_dir),
+        "jobs": jobs,
+        "limit": limit,
+        "timeout_seconds": timeout,
+        "docker_images": {
+            "rust": docker_image,
+            "python": "adt-python-sandbox:latest",
+            "javascript": "adt-js-sandbox:latest",
+        },
+        "yield": {
+            "decisions": dict(stats),
+            "sft_rows": sft_rows,
+            "dpo_rows": dpo_rows,
+            "errors": errors,
+        },
+    }
+    meta_path = out_dir / "run_meta.json"
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    return meta_path
 
 
 def resolve_runvil(explicit: str) -> str:
@@ -350,7 +433,22 @@ def main() -> int:
                     errors += 1
 
     stats = rebuild_jsonl(out_dir, seeds_dir)
+    meta_path = write_run_meta(
+        out_dir=out_dir,
+        repo_root=repo_root_self,
+        prompts_dir=prompts_dir,
+        seeds_dir=seeds_dir,
+        manifest=manifest,
+        prompt_name=args.prompt_name,
+        jobs=args.jobs,
+        limit=args.limit,
+        timeout=args.timeout,
+        docker_image=args.docker_image,
+        stats=stats,
+        errors=errors,
+    )
     print(f"Summary: {dict(stats)} | errors={errors}")
+    print(f"Metadata: {meta_path}")
     print(f"Review cards: {out_dir / 'reviews'}")
     print(f"SFT: {out_dir / 'sft.jsonl'} | DPO: {out_dir / 'dpo.jsonl'}")
     return 1 if errors and not stats else 0
