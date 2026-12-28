@@ -3,9 +3,9 @@ name: episode
 title: Unified API Design Training Episode Generator
 description: >-
   Generates one caller-first SFT and DPO training episode across Rust, C++,
-  Python, and JavaScript using declarative Markdown sections, blind fresh
-  readers, KV-cached design probes, sandbox verification, fact recording,
-  and a fresh prose writer.
+  Python, JavaScript, C, and Go using declarative Markdown sections, blind
+  fresh readers, neutral rulebook probes, sandbox verification, fact
+  recording, and a fresh prose writer.
 runvil: 0
 max_tool_iterations: 12
 uses: [mcp]
@@ -75,14 +75,15 @@ whose first language may not be English.
    alone.
 2. `Blind Readers` run two separate models with no access to the private
    implementation, so every guess is recorded honestly before looking inside.
-3. `Probe Findings` fans out focused checks over the code, callers, and blind
-   guesses, and `Dedupe Findings` merges repeats while keeping every distinct
-   fact and quote.
+3. `Probe Findings` fans out 8 neutral yes/no/unclear checks from the API
+   design rulebook over the code, callers, and blind guesses. Only `yes`
+   answers move forward, and `Dedupe Findings` merges repeats while keeping
+   every distinct fact and quote.
 4. `Draft Candidates` prepares competing options (`minimal_fix`,
    `keep_and_document`, and `over_abstract_contrast`), and `Verify In Sandbox`
    checks patches offline in Docker with no network access.
 5. `Judge And Record Facts` reads the source, callers, findings, and clean
-   receipts, records verified facts with exact quotes, and picks the verdict.
+   receipts, records 4-6 decisive facts with exact quotes, and picks a verdict.
 6. `Write Card` starts fresh with only those saved facts and quotes, turning
    them into clear prose without guessing or inventing new code.
 
@@ -94,28 +95,38 @@ whose first language may not be English.
 - **Give the judge the real code and callers.** Asking a model to quote files
   it cannot see leads to guesses and broken snippets. Passing the source and
   callers directly removed broken-code defects across our pilot checks.
-- **Prefer neutral, concrete checks over defect hunting.** Words like "report a
-  defect" push small local models (30B-35B) to invent clever bugs. Neutral
-  yes/no checks tied to a specific line keep answers grounded and honest.
-- **Share one minimal toolset across parallel probes.** Many models render tool
-  schemas before the system prompt, so changing tool names between workers
-  breaks KV cache reuse. One identical generic toolset keeps cross-probe cache
-  hits around 98-99% without priming the model with unrelated probes.
+- **Prefer neutral yes/no checks over defect hunting.** Words like "report a
+  finding" or "report a defect" push 30B-35B models to invent clever bugs. In
+  our 6-language test, neutral `submit_check(answer, quote, outcome)` checks
+  with no probe names stayed grounded with verbatim quotes (18/18 ok, 15/18
+  verbatim).
+- **Drop negative probe names from tool schemas.** Extra `report_*` names add
+  bias and tokens. One generic `submit_check` tool keeps schemas tiny and
+  gives ~98-99% cross-probe KV cache reuse because every worker shares the
+  same tool list and context prefix.
+- **Keep `Design Task` to one short 3-bullet system prompt.** Longer rules made
+  smaller models drop backticks. Naming exact forbidden guesses (undefined
+  behavior, crashes, empty optionals, thread safety) stopped hallucinated
+  failures across all 6 languages.
+- **Match each step to the model that follows its rules.** In our 4-model by
+  4-language `Design Task` test, `strong` (`Ornith-1.0-35B`) stayed clean on
+  all 4 languages in 9.8s average with zero hallucinated failures, while
+  `fast` (`Nemotron`) dropped backticks on 3 of 4 languages.
 - **Keep prompts in Markdown and Lua small.** Store instructions and criteria
   in readable prose wrapped near 80 columns. Use `## Lib` helpers so sections
   only wire their tools and flow.
 - **Hide internal debug text from models.** Keep raw Lua or harness error
   strings in debug files only. If a model sees an internal error string, it
   will faithfully repeat it on the training card.
-- **Recover from length limits instead of losing episodes.** Retry `empty_reply`
-  and `malformed_response` with a short nudge telling the model whether it ran
-  out of reasoning space or truncated a tool call.
+- **Recover from length limits instead of losing episodes.** Retry
+  `empty_reply` and `malformed_response` with a short nudge telling the model
+  whether it ran out of reasoning space or truncated a tool call.
 
 **How we keep outputs honest and aligned**
 
 - **Blind first.** Fresh readers never see private code, tests, or history.
-- **Silence beats guessing.** Probes should finish cleanly when nothing hurts
-  a caller, and must never speculate about code outside the excerpt.
+- **Unclear beats guessing.** Probes return `unclear` when deciding code is
+  hidden, and must never speculate about bodies outside the excerpt.
 - **Verify fixes mechanically.** When a sandbox exists, `accept_fix` requires
   `gate_passed: true` on a test that fails before the edit and passes after.
 - **Short negative rules.** Keep "do not" alignment rules brief and direct so
@@ -124,44 +135,83 @@ whose first language may not be English.
   candidate does not mean the underlying API idea is wrong.
 - **Grow this comment as we learn.** Whenever a small test proves a better
   pattern, record both the rule and the reason here.
-- **Keep `Design Task` to one short 3-bullet system prompt.** Longer rules made
-  smaller models drop backticks. Naming the exact forbidden guesses (undefined
-  behavior, crashes, empty optionals, thread safety) stopped hallucinated
-  failures across all 4 languages.
-- **Match each step to the model that follows its rules.** In our 4-model by
-  4-language `Design Task` test, `strong` (`Ornith-1.0-35B`) stayed clean on
-  all 4 languages in 9.8s on average with zero hallucinated failures, while
-  `fast` (`Nemotron`) dropped backticks on 3 of 4 languages.
 
 ---
 
+## System Prompts
+
+Short 3-bullet system prompts kept together at the top so they are easy to
+read, compare, and tune.
+
+### Design Task
+
+* Use backticks for types, symbols, and method names.
+* Put full signatures or multi-step call expressions in language-tagged fenced
+  code blocks with connecting prose.
+* Never claim undefined behavior, crashes, empty optionals, or thread safety
+  unless the declarations state it.
+
+### Design Probe
+
+* Answer strictly from lines visible in the excerpt; return `unclear` when the
+  deciding code is not shown.
+* Copy `quote` verbatim from the excerpt so the reader can check your answer
+  without opening the file.
+* Do not hunt for extra bugs outside the exact question asked.
+
+### Dedupe
+
+* Deduplicate findings strictly from the JSON supplied.
+* Never invent new claims or drop any distinct fact, symbol, error code, or
+  verbatim quote when merging.
+* Keep `answer` and `quote` concise and readable.
+
+### Draft
+
+* Draft concise, caller-first API design candidates grounded in quoted
+  evidence.
+* Preserve existing indentation and whitespace when editing files.
+* Think briefly (at most 5 short bullets) and call `submit_draft` right away.
+
+### Judge
+
+* Record 4 to 6 decisive caller-relevant facts with `record_fact` first, then
+  call `submit_verdict`.
+* Never choose `accept_fix` when a verifier ran unless `gate_passed: true`.
+* Never reject a good design just because a draft patch hit a compile or
+  harness error; judge on caller merits.
+
+### Writer
+
+* Write clean, smooth API design answers strictly from the supplied recorded
+  facts and verbatim quotes; copy every quote untouched in a fenced code block.
+* Backtick individual symbols (1-2 short identifiers inline); put full
+  signatures and multi-token call expressions in fenced code blocks.
+* Never mention internal strategy slugs, bare "Candidate 2/3", or claim
+  "Verification confirms" when no sandbox test ran.
+
 ## Design Probes
 
-Each item below becomes one focused worker in `Probe Findings`. All workers
-share the same `report_finding` and `done` tools and context prefix for KV
-cache reuse, and each sees only its own criterion at the end.
+Neutral, language-independent checks grounded in the API design rulebook. Each
+numbered line becomes one parallel `submit_check` call sharing the exact same
+tool schema and context prefix. No probe names are shown to the model.
 
-1. `report_state`: Does reading, logging, checking emptiness, or iterating
-   mutate, cache, or consume state so observing the object changes later
-   behavior or breaks read-only or concurrent use?
-2. `report_ownership`: Does a harmless local refactor (naming a temporary,
-   reordering a check, returning by value instead of reference, passing a
-   detached method, or mutating during iteration) break validity, lose
-   ownership, or silently change the contract?
-3. `report_hidden_cost`: Does the caller's path trigger hidden work (repeated
-   evaluations, extra passes, scanning past a requested limit, unbounded
-   searches, surprise allocations, or heavy compile or bundle weight) concealed
-   by the surface?
-4. `report_overloaded_label`: Does one name, type, flag, or option hide
-   independent promises (single-pass vs reusable, handle-const vs
-   element-const, borrowed vs owning, throwing vs returning an error), silent
-   conversions, or surprising defaults?
-5. `report_failure_retry`: Does failure, invalid input, timeout, or
-   cancellation leave it unclear what already changed, what stays usable, and
-   whether retrying is safe?
-6. `report_surface_fit`: Does the interface force fragile multi-step sequences,
-   split one policy across places, leak internal helpers, or add abstractions
-   no concrete caller task needs?
+1. Does the common caller action require knowing or following more than one
+   step in a fragile order?
+2. Do two distinct promises or behaviors share one name, or is the safer
+   action harder to write than the unsafe one?
+3. Can a caller construct an invalid state or pass bad input that the types
+   or checks do not catch?
+4. Is one shared rule or policy duplicated in more than one place inside this
+   excerpt?
+5. Does a result fail to feed cleanly into the next call, forcing callers to
+   repeat conversion or cleanup?
+6. Does the excerpt leave unclear what stays usable after failure, close, or
+   early stop, or promise internal details callers do not need?
+7. Does checking, reading, or traversing the object mutate, cache, or consume
+   state visible on later calls?
+8. Does storing a returned object past the call's expression break validity,
+   or trigger hidden extra passes or allocations?
 
 ## Language Profiles
 
@@ -218,16 +268,6 @@ Module: `{{module_label}}` ({{language}})
 
 ## Design Task
 
-* Use backticks for types, symbols, and method names.
-* Put full signatures or multi-step call expressions in language-tagged fenced
-  code blocks with connecting prose.
-* Never claim undefined behavior, crashes, empty optionals, or thread safety
-  unless the declarations state it.
-
-```lua
-messages:system(prose)
-```
-
 Using ONLY the public surface below, write a concise external-caller brief
 using what is ALREADY exported (do not ask to add a new method, function, or
 overload inside the module):
@@ -255,6 +295,7 @@ var.verifier_name, var.test_rules = lib.profile(
 )
 var.has_verifier = (var.verifier_name ~= "none")
 
+messages:system(prompt.section("/System Prompts/Design Task"))
 messages:user(prose)
 
 lib.offer_tool("submit_task", "Save the three-part caller brief.", {
@@ -279,11 +320,15 @@ if not var.task then error("submit_task produced no task brief") end
 ```lua
 local lib = require("/Lib")
 local readers = lib.parse_items(prompt.section("Lenses", "list").items)
-local predictions = lib.decode_results(tasks.fanout("RunReader", readers), readers, function(e, item)
-  e.lens = item.text
-  e.reader_role = item.name
-  return e
-end)
+local predictions = lib.decode_results(
+  tasks.fanout("RunReader", readers),
+  readers,
+  function(e, item)
+    e.lens = item.text
+    e.reader_role = item.name
+    return e
+  end
+)
 
 if #predictions == 0 then error("no blind reader predictions returned") end
 var.predictions = predictions
@@ -324,82 +369,72 @@ var.shared_context = lib.fill(prompt.section("/Shared Context"), {
   private_impl = args.private_impl,
 })
 
-local probes = lib.parse_items(prompt.section("/Design Probes", "list").items)
-local findings = json.array()
-for i, r in ipairs(tasks.fanout("RunProbe", probes)) do
-  local ok, list = pcall(json.decode, r.ok and r.text or "")
-  if ok and type(list) == "table" then
-    for _, f in ipairs(list) do
-      f.probe = f.probe or probes[i].name
-      findings[#findings + 1] = f
-    end
-  end
+local questions = prompt.section("/Design Probes", "list").items
+local items = {}
+for i, q in ipairs(questions) do
+  items[#items + 1] = { index = i, question = q }
 end
 
-var.raw_findings = findings
-var.raw_findings_json = json.encode(findings)
-var.findings = findings
+local checks = lib.decode_results(tasks.fanout("RunProbe", items), items)
+local yes_findings = json.array()
+for _, c in ipairs(checks) do
+  if c.outcome == "yes" then yes_findings[#yes_findings + 1] = c end
+end
+
+var.raw_findings = yes_findings
+var.raw_findings_json = json.encode(yes_findings)
+var.findings = yes_findings
 var.findings_json = var.raw_findings_json
+store.write("probe_checks.json", json.encode(checks))
 store.write("raw_findings.json", var.raw_findings_json)
-log("probes: " .. #findings .. " raw finding(s)")
+log("probes: " .. #yes_findings .. "/" .. #items .. " answered yes")
 ```
 
 ### RunProbe
 
-**Active probe (`{{item.name}}`):** {{item.text}}
+Question: {{item.question}}
 
-Record only concrete caller-visible findings matching this probe (at most 2),
-with exact quoted source evidence. Call `report_finding` and `done` together
-when you have findings, or call `done` immediately if nothing applies.
+Call `submit_check` once.
 
 ```lua
 local lib = require("/Lib")
-messages:system(prompt.section("System"))
+messages:system(prompt.section("/System Prompts/Design Probe"))
 messages:user(var.shared_context)
 messages:user(prose)
 
-local found = json.array()
-local report = lib.tool(
-  "report_finding",
-  "Record one concrete finding matching the active probe.",
+local out = nil
+lib.offer_tool(
+  "submit_check",
+  "Record yes, no, or unclear with the exact line(s) that decide it.",
   {
-    evidence = "Why it triggers the probe, with a quoted decisive line.",
-    line = "Approximate line number or symbol location.",
+    answer = "One or two plain sentences explaining the result from the code.",
+    quote = "Verbatim 1-to-5-line excerpt deciding it, or empty if unclear.",
+    outcome = {
+      type = "string",
+      enum = { "yes", "no", "unclear" },
+      description = "Must match answer: yes if true, no if false, else unclear.",
+    },
   },
   function(a)
-    a.probe = item.name
-    found[#found + 1] = a
-    return "recorded"
-  end
+    a.question = item.question
+    out = a
+    return "ok"
+  end,
+  { stop = true }
 )
-local done = lib.tool("done", "Finish this probe cleanly.", {}, function()
-  return "ok"
-end, { stop = true })
 
-tools.offer({ report, done })
-local ok, err = pcall(lib.loop_with_retry, "strong", 4096, 8192, 1)
-if not ok then log("probe " .. item.name .. " failed: " .. tostring(err)) end
-return json.encode(found)
+local ok, err = pcall(lib.loop_with_retry, "strong", 2048, 4096, 1)
+if not ok then log("probe #" .. item.index .. " failed: " .. tostring(err)) end
+return out and json.encode(out) or ""
 ```
-
-#### System
-
-You run one focused API design probe against the supplied module, callers, and
-blind reader predictions.
-
-- Do not invent findings to use `report_finding`; call `done` when clean.
-- Do not guess unseen implementation bodies outside the excerpt.
-- Do not report issues belonging to a different probe than the one asked.
-
-Think briefly (at most 3 short bullets).
 
 ## Dedupe Findings
 
-Merge overlapping findings below into one clean list. Combine entries for the
-same root issue while preserving every distinct fact, symbol, line number, and
-verbatim quote. Call `keep_finding` once per distinct item, then call `done`.
+Merge overlapping `yes` answers below into one clean list. Combine entries for
+the same root issue while preserving every distinct fact, symbol, line number,
+and verbatim quote. Call `keep_finding` once per distinct item, then `done`.
 
-**Raw probe findings**
+**Probe answers (`yes`)**
 
 ```json
 {{var.raw_findings_json}}
@@ -409,16 +444,15 @@ verbatim quote. Call `keep_finding` once per distinct item, then call `done`.
 local lib = require("/Lib")
 if #var.raw_findings > 1 then
   local deduped = json.array()
-  messages:system(prompt.section("System"))
+  messages:system(prompt.section("/System Prompts/Dedupe"))
   messages:user(prose)
 
   local keep = lib.tool(
     "keep_finding",
-    "Keep one distinct finding preserving every fact and verbatim quote.",
+    "Keep one distinct item preserving every fact and verbatim quote.",
     {
-      probes = "Comma-separated probe names merged into this item.",
-      evidence = "Merged factual evidence and verbatim quotes.",
-      line = "Line numbers or symbol locations.",
+      answer = "Merged factual answer preserving every distinct detail.",
+      quote = "Verbatim source quote(s) from the merged entries.",
     },
     function(a)
       deduped[#deduped + 1] = a
@@ -442,12 +476,6 @@ var.defect_found = (#var.findings > 0)
 store.write("findings.json", var.findings_json)
 ```
 
-### System
-
-You deduplicate API design findings strictly from the JSON supplied. Never
-invent new claims and never drop any distinct fact, symbol, error code, or
-verbatim quote when merging.
-
 ## Draft Candidates
 
 ```lua
@@ -468,11 +496,15 @@ for _, s in ipairs(lib.parse_items(prompt.section("Strategies", "list").items)) 
   end
 end
 
-local drafts = lib.decode_results(tasks.fanout("RunDrafter", strategies), strategies, function(d, item)
-  d.strategy_id = item.id
-  d.model_role = item.model_role
-  return d
-end)
+local drafts = lib.decode_results(
+  tasks.fanout("RunDrafter", strategies),
+  strategies,
+  function(d, item)
+    d.strategy_id = item.id
+    d.model_role = item.model_role
+    return d
+  end
+)
 
 var.drafts = drafts
 store.write("drafts.json", json.encode(drafts))
@@ -481,7 +513,7 @@ store.write("drafts.json", json.encode(drafts))
 ### Strategies
 
 - `minimal_fix`: Propose the smallest caller-first fix preventing a reported
-  finding. When a verifier is enabled, apply targeted edits with
+  issue. When a verifier is enabled, apply targeted edits with
   `replace_in_file` (preserving indentation) and supply a runtime test.
 - `keep_and_document`: Make the strongest honest case for keeping the existing
   interface unchanged (or clarifying docs alone). Show how callers stay safe
@@ -514,7 +546,7 @@ local allow_edit = (var.has_verifier and item.id == "minimal_fix")
 local first_max = allow_edit and 24576 or 12288
 local retry_max = allow_edit and 24576 or 20480
 
-messages:system(prompt.section("System"))
+messages:system(prompt.section("/System Prompts/Draft"))
 messages:user(var.shared_context)
 messages:user(prose)
 
@@ -580,20 +612,24 @@ end
 return res
 ```
 
-#### System
-
-You draft concise, caller-first API design candidates grounded in quoted
-evidence. Think briefly (at most 5 short bullets) and call the required tool.
-
 ## Verify In Sandbox
 
 ```lua
 local drafts = var.drafts
-local verifier = var.has_verifier and mcp:tool("adt-sandbox", var.verifier_name) or nil
+local verifier = var.has_verifier
+  and mcp:tool("adt-sandbox", var.verifier_name)
+  or nil
 for _, d in ipairs(drafts) do
+  local ready = d.kind == "fix"
+    and #(d.modified_content or "") > 0
+    and #(d.test_code or "") > 0
   if not var.has_verifier then
-    d.receipt = { ok = true, gate_passed = false, gate_reason = "no_verifier_for_language" }
-  elseif d.kind == "fix" and #(d.modified_content or "") > 0 and #(d.test_code or "") > 0 then
+    d.receipt = {
+      ok = true,
+      gate_passed = false,
+      gate_reason = "no_verifier_for_language",
+    }
+  elseif ready then
     local ok, raw = pcall(tools.call, verifier, {
       seed_id = args.seed_id,
       modified_content = d.modified_content,
@@ -601,9 +637,12 @@ for _, d in ipairs(drafts) do
       test_name = d.test_name or "",
     })
     local dec_ok, rec = pcall(json.decode, raw or "")
-    d.receipt = (ok and dec_ok and type(rec) == "table")
-      and rec
-      or { ok = false, gate_passed = false, gate_reason = "mcp_call_error", raw = tostring(raw) }
+    d.receipt = (ok and dec_ok and type(rec) == "table") and rec or {
+      ok = false,
+      gate_passed = false,
+      gate_reason = "mcp_call_error",
+      raw = tostring(raw),
+    }
   else
     d.receipt = { ok = true, gate_passed = false, gate_reason = "not_a_patch" }
   end
@@ -630,7 +669,7 @@ commit: {{args.commit}}, verifier: {{var.verifier_name}})
 ```
 
 First call `record_fact` once per decisive, caller-relevant fact (typically
-4 to 6 sharp facts — skip trivia — with exact verbatim quotes when code,
+4 to 6 sharp facts, skipping trivia, with exact verbatim quotes when code,
 overloads, or error strings matter). Then call `submit_verdict` once.
 
 ```lua
@@ -641,7 +680,7 @@ var.drafts_summary_json = json.encode(summary)
 var.drafts_by_id = by_id
 
 local facts = json.array()
-messages:system(prompt.section("System"))
+messages:system(prompt.section("/System Prompts/Judge"))
 messages:user(var.shared_context)
 messages:user(prose)
 
@@ -661,7 +700,10 @@ local submit = lib.tool(
   "submit_verdict",
   "Record decision, chosen/rejected IDs, reason, prompt, and 3 booleans.",
   {
-    decision = { type = "string", enum = { "accept_fix", "accept_keep_design", "drop" } },
+    decision = {
+      type = "string",
+      enum = { "accept_fix", "accept_keep_design", "drop" },
+    },
     chosen_strategy_id = "string",
     rejected_strategy_id = "string",
     judge_notes = "string",
@@ -690,33 +732,23 @@ store.write("facts.json", var.facts_json)
 local chosen = by_id[var.verdict.chosen_strategy_id]
 local rejected = by_id[var.verdict.rejected_strategy_id]
 var.verdict.dpo_rejected = (rejected and rejected.response) or ""
-if var.verdict.decision == "accept_fix" and chosen and #(chosen.modified_content or "") > 0 then
+if var.verdict.decision == "accept_fix"
+   and chosen and #(chosen.modified_content or "") > 0 then
   var.verdict.chosen_modified_content = chosen.modified_content
 end
 if var.has_verifier and var.verdict.decision == "accept_fix"
    and not (chosen and chosen.receipt and chosen.receipt.gate_passed) then
   var.verdict.decision = "drop"
-  var.verdict.judge_notes = "[auto-dropped: unverified fix] " .. (var.verdict.judge_notes or "")
+  var.verdict.judge_notes = "[auto-dropped: unverified fix] "
+    .. (var.verdict.judge_notes or "")
 end
 
 var.decision_label = var.verdict.decision
 var.chosen_draft_response = (chosen and chosen.response) or ""
-var.chosen_receipt_json = json.encode(lib.clean_receipt(chosen and chosen.receipt))
+var.chosen_receipt_json = json.encode(
+  lib.clean_receipt(chosen and chosen.receipt)
+)
 ```
-
-### System
-
-You are a principal library author judging API design review episodes. First
-record verified caller-relevant facts with `record_fact`, then call
-`submit_verdict`.
-
-- Never choose `accept_fix` when a verifier ran unless `gate_passed: true`.
-- Never reject a good design purely because a draft patch hit a compile or
-  harness error; judge the design on caller merits and do not cite internal
-  harness failures as design arguments.
-- Choose `accept_keep_design` when no concrete finding hurts callers or every
-  fix costs more than the harm prevented; choose `drop` when evidence is weak.
-- Cover every task requirement in `record_fact` so the writer never drops one.
 
 ## Write Card
 
@@ -752,7 +784,7 @@ local lib = require("/Lib")
 if var.verdict.decision == "drop" then
   var.verdict.chosen_response = ""
 else
-  messages:system(prompt.section("System"))
+  messages:system(prompt.section("/System Prompts/Writer"))
   messages:user(prose)
   lib.offer_tool("submit_card", "Submit the finished Step 4 answer.", {
     chosen_response = "Final answer written strictly from the recorded facts.",
@@ -784,15 +816,6 @@ return json.encode({
 })
 ```
 
-### System
-
-You write clean, smooth API design answers strictly from the supplied recorded
-facts and verbatim quotes. Copy every supplied quote untouched in a fenced code
-block. Backtick individual symbols (1-2 short identifiers inline); put full
-signatures and multi-token call expressions in fenced code blocks. Never use
-internal strategy slugs or bare "Candidate 2/3". Never claim "Verification
-confirms" when no sandbox test ran.
-
 ## Lib
 
 ```lua
@@ -806,7 +829,9 @@ function M.tool(name, description, props, handler, opts)
   local properties, required = {}, {}
   for k, v in pairs(props or {}) do
     if type(v) == "string" then
-      properties[k] = (v == "string") and { type = "string" } or { type = "string", description = v }
+      properties[k] = (v == "string")
+        and { type = "string" }
+        or { type = "string", description = v }
     else
       properties[k] = v
     end
@@ -846,7 +871,8 @@ end
 --- Look up verifier name and test rules from Language Profiles bullets.
 function M.profile(items, lang)
   for _, raw in ipairs(items) do
-    local name, verifier, rules = raw:match("^`([^`]+)`%s*%(`([^`]+)`%):%s*(.+)$")
+    local name, verifier, rules =
+      raw:match("^`([^`]+)`%s*%(`([^`]+)`%):%s*(.+)$")
     if name == lang then return verifier, rules end
   end
   return "none", ""
@@ -947,9 +973,9 @@ function M.loop_with_retry(role, first_max, retry_max, max_retries)
     end
     log("retrying " .. role .. " #" .. (attempt + 1) .. " (" .. code .. ")")
     if code == "empty_reply" and reason == "length" then
-      messages:user("Token limit hit in reasoning. Think briefly and call the tool now.")
+      messages:user("Token limit hit in reasoning. Think briefly; call tool.")
     elseif code == "malformed_response" then
-      messages:user("Tool call truncated. Shorten fields and call the tool once.")
+      messages:user("Tool call truncated. Shorten fields; call tool once.")
     else
       messages:user("No tool call returned. Call the required tool now.")
     end
