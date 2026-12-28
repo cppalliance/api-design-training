@@ -138,6 +138,12 @@ whose first language may not be English.
   quotes (100%)** in **6.3s average**, over 6x faster than `creative`
   (`36/37`, 39.0s) and sharper than `strong` (`33/37`, 20.5s).
 
+- **Use `effort = "low"` for reasoning checks on `small`.** Across 66 probes
+  (6 languages x 11 checks), `thinking = false` finished in 12.0s but bailed
+  out with `unclear` on 38/66 checks (missing `await_resume` and `write_op`
+  lifetime). `effort = "low"` completed **66/66** in **41.3s** with **0
+  flips**, **65/66 verbatim quotes (98.5%)**, and **87.3% KV cache reuse**.
+
 **How we keep outputs honest and aligned**
 
 - **Blind first.** Fresh readers never see private code, tests, or history.
@@ -440,7 +446,7 @@ lib.offer_tool(
   { stop = true }
 )
 
-local ok, err = pcall(lib.loop_with_retry, "strong", 2048, 4096, 1)
+local ok, err = pcall(lib.loop_with_retry, "small", 12288, 16384, 1, { effort = "low" })
 if not ok then log("probe #" .. item.index .. " failed: " .. tostring(err)) end
 return out and json.encode(out) or ""
 ```
@@ -482,7 +488,7 @@ if #var.raw_findings > 1 then
   end, { stop = true })
 
   tools.offer({ keep, done })
-  local ok = pcall(lib.loop_with_retry, "default", 4096, 8192, 2)
+  local ok = pcall(lib.loop_with_retry, "small", 8192, 12288, 2, { effort = "low" })
   if ok and #deduped > 0 then
     var.findings = deduped
     var.findings_json = json.encode(deduped)
@@ -739,7 +745,7 @@ local submit = lib.tool(
 )
 
 tools.offer({ record_fact, submit })
-lib.loop_with_retry("default", 12288, 16384, 2)
+lib.loop_with_retry("small", 16384, 24576, 2, { effort = "low" })
 if not var.verdict then error("submit_verdict produced no verdict") end
 
 var.facts = facts
@@ -809,7 +815,7 @@ else
     var.verdict.chosen_response = a.chosen_response
     return "ok"
   end, { stop = true })
-  lib.loop_with_retry("default", 12288, 16384, 2)
+  lib.loop_with_retry("small", 12288, 16384, 2, { effort = "low" })
 end
 
 lib.score(var.verdict, var.verified_drafts, var.drafts_by_id, var.has_verifier)
@@ -976,11 +982,12 @@ function M.fill(tmpl, values)
 end
 
 --- Retry models.loop on empty_reply / malformed_response with nudges.
-function M.loop_with_retry(role, first_max, retry_max, max_retries)
+function M.loop_with_retry(role, first_max, retry_max, max_retries, extra)
   local limit = max_retries or 2
   for attempt = 0, limit do
-    local cap = (attempt == 0) and first_max or retry_max
-    local ok, res = pcall(models.loop, models.get(role, { max_tokens = cap }))
+    local opts = { max_tokens = (attempt == 0) and first_max or retry_max }
+    for k, v in pairs(extra or {}) do opts[k] = v end
+    local ok, res = pcall(models.loop, models.get(role, opts))
     if ok then return res end
     local code = (type(res) == "table" and res.code) or ""
     local reason = (type(res) == "table" and res.finish_reason) or ""
