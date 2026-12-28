@@ -309,6 +309,82 @@ def _unified_diff_block(old: str, new: str, file_path: str, max_lines: int = 140
     return block
 
 
+def _build_training_prompt(episode: dict[str, object], seed: dict[str, object]) -> str:
+    """Build a leak-free, self-contained SFT/DPO prompt containing the task and code."""
+    task = episode.get("task") or {}
+    lang = str(episode.get("language", ""))
+    file_path = str(episode.get("file_path", ""))
+    code = str(seed.get("focused_code") or seed.get("public_surface") or seed.get("private_impl") or "").strip()
+    parts = [
+        f"Review `{file_path}` ({lang}) for caller-first API design.",
+        "",
+        "## Caller task",
+        "",
+        f"- **Routine:** {' '.join(_clean_text(task.get('routine_task', '')).split())}",
+        f"- **Failure:** {' '.join(_clean_text(task.get('failure_scenario', '')).split())}",
+        f"- **Next change to plan for:** {' '.join(_clean_text(task.get('policy_change', '')).split())}",
+    ]
+    if code:
+        parts += ["", "## Code", "", f"```{lang}", code, "```"]
+    parts += [
+        "",
+        "Decide whether to keep the existing interface unchanged or propose the smallest caller-first fix. Cite exact lines for every claim.",
+    ]
+    return "\n".join(parts)
+
+
+_JARGON_RE = re.compile(
+    r"\b(gate_passed|gate_reason|not_a_patch|submit_verdict|record_fact|"
+    r"minimal_fix|keep_and_document|over_abstract_contrast|"
+    r"original_compile_error_only|patched_compile_or_test_failed|"
+    r"mcp_call_error|accept_fix|accept_keep_design)\b",
+    re.I,
+)
+
+
+def _strip_jargon_lines(text: str) -> str:
+    return "\n".join(ln for ln in text.splitlines() if not _JARGON_RE.search(ln)).strip()
+
+
+def _build_thinking_trace(episode: dict[str, object]) -> str:
+    """Assemble a clean Steps 1-3 reasoning trace without pipeline or tool-call jargon."""
+    lang = str(episode.get("language", ""))
+    sections: list[str] = []
+
+    preds = episode.get("predictions") or []
+    hes: list[str] = []
+    for p in preds:
+        for h in (p.get("hesitations") or [])[:2]:
+            q = _strip_jargon_lines(str(h.get("question", "")).strip())
+            a = _strip_jargon_lines(str(h.get("first_answer", "")).strip())
+            if q:
+                hes.append(f"- {q}" + (f" (first guess: {a})" if a else ""))
+    if hes:
+        sections.append("### Step 1: Blind caller hesitations\n\n" + "\n".join(hes[:4]))
+
+    facts = episode.get("facts") or []
+    fact_lines: list[str] = []
+    for f in facts:
+        sent = str(f.get("sentence", "")).strip()
+        if not sent or _JARGON_RE.search(sent):
+            continue
+        quote = str(f.get("quote", "")).strip()
+        fact_lines.append(f"- {sent}")
+        if quote and not _JARGON_RE.search(quote) and not quote.lstrip().startswith("{"):
+            fact_lines.append(f"\n  ```{lang}\n  " + quote.replace("\n", "\n  ") + "\n  ```\n")
+    if fact_lines:
+        sections.append("### Step 2: Check against the code\n\n" + "\n".join(fact_lines))
+
+    # Fallback to clean verdict summary lines if no facts list exists (legacy episodes).
+    if not sections:
+        v = episode.get("verdict") or {}
+        clean = _strip_jargon_lines(str(v.get("chosen_thinking", "")))
+        if clean:
+            sections.append(clean)
+
+    return "\n\n".join(sections).strip()
+
+
 def render_review_card(episode: dict[str, object], seed: dict[str, object]) -> str:
     verdict = episode.get("verdict") or {}
     task = episode.get("task") or {}
@@ -384,6 +460,19 @@ def render_review_card(episode: dict[str, object], seed: dict[str, object]) -> s
         "",
         _clean_card_prose(verdict.get("dpo_rejected", "(none emitted)"), is_rejected=True),
         "",
+    ]
+    thinking_trace = _build_thinking_trace(episode)
+    if thinking_trace:
+        lines += [
+            "<details>",
+            "<summary>Thinking trace (SFT, optional to inspect)</summary>",
+            "",
+            thinking_trace,
+            "",
+            "</details>",
+            "",
+        ]
+    lines += [
         "## Your verdict",
         "",
         "Check **one** box, add a quick note if you pick **No**, and close this issue when done:",
@@ -445,11 +534,13 @@ def rebuild_jsonl(out_dir: Path, seeds_dir: Path, min_quality: int = 4) -> Count
                 "quality_score": verdict.get("quality_score"),
                 "quality_breakdown": verdict.get("quality_breakdown"),
             }
+            clean_prompt = _build_training_prompt(episode, seed)
+            clean_thinking = _build_thinking_trace(episode)
             sft_rows.append(
                 json.dumps(
                     {
-                        "prompt": verdict.get("training_prompt", ""),
-                        "thinking": verdict.get("chosen_thinking", ""),
+                        "prompt": clean_prompt,
+                        "thinking": clean_thinking,
                         "response": verdict.get("chosen_response", ""),
                         "metadata": meta,
                     }
@@ -460,7 +551,7 @@ def rebuild_jsonl(out_dir: Path, seeds_dir: Path, min_quality: int = 4) -> Count
                 dpo_rows.append(
                     json.dumps(
                         {
-                            "prompt": verdict.get("training_prompt", ""),
+                            "prompt": clean_prompt,
                             "chosen": verdict.get("chosen_response", ""),
                             "rejected": rejected,
                             "rejected_reason": verdict.get("rejected_reason", ""),
