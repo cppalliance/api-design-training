@@ -27,6 +27,7 @@ Both models stay resident in VRAM simultaneously, so each `prompts/episode.md` r
 - `scripts/sandbox_mcp.py` - Zero-dependency stdio MCP server exposing `verify_rust_patch` backed by Docker (`--network=none`)
 - `scripts/run_pilot.py` - Resumable batch runner that generates `RUNVIL_MCP_CONFIG`, executes `runvil` with SQLite journaling, exports `sft.jsonl` and `dpo.jsonl`, and writes Markdown review cards for human grading
 - `docker/rust-sandbox/Dockerfile` - Offline Rust sandbox container image
+- `METHODOLOGY.md` - Full episode protocol, provenance rules, and 5-axis quality rubric
 
 ## Milestone 1: 10-module Rust pilot
 
