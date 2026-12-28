@@ -178,6 +178,20 @@ def _table_cell(text: object, max_chars: int = 180) -> str:
     return s.replace("|", "\\|")
 
 
+def _format_task_item(label: str, text: object) -> list[str]:
+    """Render a Task bullet while preserving fenced code blocks and clean grammar."""
+    s = _clean_text(text, 0)
+    if "```" not in s:
+        return [f"- **{label}:** {' '.join(s.split())}"]
+    first, rest = s.split("\n", 1) if "\n" in s else (s, "")
+    lines = [f"- **{label}:** {first.strip()}"]
+    if rest.strip():
+        lines.append("")
+        for line in rest.lstrip("\r\n").splitlines():
+            lines.append(("  " + line) if line.strip() else "")
+    return lines
+
+
 def _source_link(episode: dict[str, object]) -> str:
     repo_url = str(episode.get("repo_url", "")).rstrip("/")
     commit = str(episode.get("commit", ""))
@@ -313,9 +327,9 @@ def render_review_card(episode: dict[str, object], seed: dict[str, object]) -> s
         "",
         "## Task",
         "",
-        f"- **Routine:** {_table_cell(task.get('routine_task', ''), 0)}",
-        f"- **Failure:** {_table_cell(task.get('failure_scenario', ''), 0)}",
-        f"- **Hypothetical next change (for callers):** {_table_cell(task.get('policy_change', ''), 0)}",
+        *_format_task_item("Routine", task.get("routine_task", "")),
+        *_format_task_item("Failure", task.get("failure_scenario", "")),
+        *_format_task_item("Hypothetical next change (for callers)", task.get("policy_change", "")),
         "",
     ]
 

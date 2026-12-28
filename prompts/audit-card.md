@@ -58,7 +58,7 @@ log("collected " .. tostring(#audits) .. " blind card audits for " .. args.seed_
 ### Lenses
 
 - `fast`: Strict task-fairness and technical reviewer. Check whether Task bullets are concrete and internally consistent (never "None" or contradictory), whether Winner's claims match its own evidence and automated check line, and whether Winner deserves its Outcome label.
-- `creative`: Busy human reviewer trying to finish this card in about 1 minute. Check readability, heading structure, whether Rejected is a fair readable contrast (not a giant code dump or broken artifact), and whether you can confidently check one verdict box without opening raw logs.
+- `creative`: Busy human reviewer trying to finish this card in about 1 minute. Check readability, heading structure, code formatting (only 1-2 symbols inline in backticks; never unstyled code; full signatures or call chains in language-tagged fenced code blocks connected by grammatical prose), whether Rejected is a fair readable contrast (not a giant code dump or broken artifact), and whether you can confidently check one verdict box without opening raw logs.
 - `strong`: Data-hygiene and rubric auditor. Catch leaked full files, trailing JSON/prompt artifacts (like `thinking:` or stubs), doc-only tests disguised as behavioral fixes, suspicious `lines_changed` relative to "tiny edit" claims, mismatched `Why rejected` text, and weak or missing `Change` policy scenarios.
 
 ### RunAuditor

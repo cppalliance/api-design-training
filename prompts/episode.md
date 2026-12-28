@@ -56,7 +56,7 @@ Using ONLY the public surface below, write a concise, realistic caller brief:
 2. One failure, error, invalid-input, timeout, cancellation, lifetime, move, mutation, or retry recovery scenario where the caller must know what already happened, what stays usable, and whether retrying is safe.
 3. One plausible small policy or requirement change callers might need next.
 
-Keep the brief concrete and strictly grounded in the supplied declarations and docs.
+Keep the brief concrete and strictly grounded in the supplied declarations and docs. Format code cleanly: use backticks only for one or two symbols (for example `channel<T>` or `is_open()`), never leave code unstyled, and place any full signature, declaration, or multi-step call expression in a language-tagged fenced code block introduced with grammatical prose.
 
 ---
 
@@ -708,6 +708,7 @@ You are a principal library author judging API design review episodes across lan
 - Never make absolute claims like "no public API can construct X" when struct fields are public; say "no library constructor or deserializer produces X".
 - Never endorse the same edit inside both `chosen_response` and `dpo_rejected`.
 - Never emit XML tags or `thinking:` markers inside tool arguments.
+- Format code cleanly: use backticks only for one or two symbols, never leave code unstyled, and put any full signature, declaration, or multi-token call expression in a language-tagged fenced code block introduced with grammatical prose.
 Think briefly (at most 5 short bullets), then call `submit_verdict` immediately with complete, sharp `chosen_thinking` and `chosen_response` text and no placeholders.
 
 ## Language Profiles
