@@ -257,6 +257,22 @@ tool schema and context prefix. No probe names are shown to the model.
 10. Does checking or reading the object mutate or cache state seen later?
 11. Does keeping a returned value past the current expression break validity?
 
+### Language Probe
+
+Probe #12 is appended automatically based on `args.language` so each language
+checks its own classic footgun in one single-clause question:
+
+- `c`: Is any pointer or buffer parameter used without checking `NULL` or
+  length first?
+- `cpp`: Does any returned view, reference, or pointer risk outliving the
+  object it borrows?
+- `rust`: Can a caller trigger a panic (`unwrap`, `expect`, indexing) through
+  public input?
+- `go`: Does any call path ignore or drop a returned `error` value?
+- `python`: Does any public function swallow a broad exception silently?
+- `javascript`: Does any function assign caller-supplied keys onto a plain
+  object without guarding prototype keys?
+
 ## Language Profiles
 
 Each bullet gives the offline sandbox verifier tool name in parentheses and the
@@ -414,6 +430,14 @@ var.shared_context = lib.fill(prompt.section("/Shared Context"), {
 })
 
 local questions = prompt.section("/Design Probes", "list").items
+local lang_probes = lib.parse_items(
+  prompt.section("/Design Probes/Language Probe", "list").items
+)
+for _, lp in ipairs(lang_probes) do
+  if lp.name == args.language then
+    questions[#questions + 1] = lp.text
+  end
+end
 local items = {}
 for i, q in ipairs(questions) do
   items[#items + 1] = { index = i, question = q }

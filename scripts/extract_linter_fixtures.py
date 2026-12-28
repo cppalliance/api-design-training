@@ -94,9 +94,9 @@ def extract_source(src: dict[str, object], cache_dir: Path, out_dir: Path, limit
 
     candidates: list[Path] = []
     for p in sorted(target.rglob(f"*{ext}")):
-        name_l = p.name.lower()
+        rel_l = p.relative_to(target).as_posix().lower()
         if any(
-            tok in name_l
+            tok in rel_l
             for tok in (
                 ".fixed", "valid", ".stderr", ".stdout", "test_",
                 "negative", "annotreach", "allow_attributes", "good",
