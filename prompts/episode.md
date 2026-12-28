@@ -251,7 +251,7 @@ end)
 
 local lib = require("/Lib")
 tools.offer(submit)
-lib.loop_with_retry("strong", 32768, 49152)
+lib.loop_with_retry("strong", 12288, 16384, 2)
 if not var.comparison then error("submit_comparison produced no comparison") end
 store.write("comparison.json", json.encode(var.comparison))
 log("comparison done: defect_found=" .. tostring(var.comparison.defect_found) .. ", severity=" .. var.comparison.severity)
@@ -344,7 +344,8 @@ Call `submit_draft` once.
 
 ```lua
 local allow_edit = (var.has_verifier and item.id == "minimal_fix")
-local max_out = allow_edit and 32768 or 12288
+local first_max = allow_edit and 24576 or 12288
+local retry_max = allow_edit and 24576 or 20480
 
 messages:system(prompt.section("System"))
 messages:user(prose)
@@ -433,7 +434,7 @@ else
   tools.offer(submit)
 end
 local role = item.model_role or "default"
-local ok, res = pcall(lib.loop_with_retry, role, max_out, math.min(max_out + 16384, 49152))
+local ok, res = pcall(lib.loop_with_retry, role, first_max, retry_max, 2)
 if not ok then
   log("drafter " .. tostring(item.id) .. " failed after retry: " .. tostring(res))
   return json.encode({ kind = "worker_error", title = "", thinking = "", response = "", test_code = "", test_name = "", modified_content = "", error = tostring(res) })
@@ -597,7 +598,7 @@ end)
 
 local lib = require("/Lib")
 tools.offer(submit)
-lib.loop_with_retry("strong", 32768, 49152)
+lib.loop_with_retry("strong", 12288, 16384, 2)
 if not var.verdict then error("submit_verdict produced no verdict") end
 
 -- Hard mechanical safety check: never emit accept_fix without gate_passed=true when a verifier exists.
@@ -746,18 +747,29 @@ verify_cpp_patch
 ```lua
 local M = {}
 
-function M.loop_with_retry(role, first_max, retry_max)
-  local ok, res = pcall(models.loop, models.get(role, { max_tokens = first_max }))
-  if ok then
-    return res
+function M.loop_with_retry(role, first_max, retry_max, max_retries)
+  local limit = max_retries or 2
+  for attempt = 0, limit do
+    local cap = (attempt == 0) and first_max or retry_max
+    local ok, res = pcall(models.loop, models.get(role, { max_tokens = cap }))
+    if ok then
+      return res
+    end
+    local code = (type(res) == "table" and res.code) or ""
+    local reason = (type(res) == "table" and res.finish_reason) or ""
+    local retryable = (code == "empty_reply" or code == "malformed_response")
+    if not retryable or attempt >= limit then
+      error(res)
+    end
+    log("retrying " .. tostring(role) .. " attempt " .. tostring(attempt + 1) .. " after " .. tostring(code) .. " finish_reason=" .. tostring(reason) .. " (max_tokens " .. tostring(cap) .. " -> " .. tostring(retry_max) .. ")")
+    if code == "empty_reply" and reason == "length" then
+      messages:user("Your previous response spent the entire token budget inside internal reasoning without emitting a tool call. Stop thinking after 3 short bullets and call the required tool immediately.")
+    elseif code == "malformed_response" then
+      messages:user("Your previous tool call was truncated before the JSON closed (hit max_tokens). Shorten every string field, avoid repeating text, and call the required tool once.")
+    else
+      messages:user("Your previous response returned no text and no tool call. Call the required tool immediately.")
+    end
   end
-  local code = (type(res) == "table" and res.code) or ""
-  if code == "empty_reply" or code == "malformed_response" then
-    log("retrying " .. tostring(role) .. " after " .. tostring(code) .. " (max_tokens " .. tostring(first_max) .. " -> " .. tostring(retry_max) .. ")")
-    messages:user("Your previous response hit the token limit or returned no tool call. Think very briefly (at most 3 short bullets) and call the required tool immediately.")
-    return models.loop(models.get(role, { max_tokens = retry_max }))
-  end
-  error(res)
 end
 
 return M

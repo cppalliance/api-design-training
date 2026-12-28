@@ -93,8 +93,31 @@ local submit = tools.adhoc({
 end)
 
 tools.offer(submit)
-local out = models.loop(models.get(args.role or "default", { max_tokens = 8192 }))
-return out
+local first_max = 12288
+local retry_max = 16384
+local max_retries = 2
+local role = args.role or "default"
+for attempt = 0, max_retries do
+  local cap = (attempt == 0) and first_max or retry_max
+  local ok, res = pcall(models.loop, models.get(role, { max_tokens = cap }))
+  if ok then
+    return res
+  end
+  local code = (type(res) == "table" and res.code) or ""
+  local reason = (type(res) == "table" and res.finish_reason) or ""
+  local retryable = (code == "empty_reply" or code == "malformed_response")
+  if not retryable or attempt >= max_retries then
+    error(res)
+  end
+  log("retrying blind reader " .. tostring(role) .. " attempt " .. tostring(attempt + 1) .. " after " .. tostring(code) .. " finish_reason=" .. tostring(reason) .. " (max_tokens " .. tostring(cap) .. " -> " .. tostring(retry_max) .. ")")
+  if code == "empty_reply" and reason == "length" then
+    messages:user("Your previous response spent the entire token budget inside internal reasoning without emitting a tool call. Stop thinking after 3 short bullets and call submit_prediction immediately.")
+  elseif code == "malformed_response" then
+    messages:user("Your previous tool call was truncated before the JSON closed (hit max_tokens). Shorten every string field, avoid repeating text, and call submit_prediction once.")
+  else
+    messages:user("Your previous response returned no text and no tool call. Call submit_prediction immediately.")
+  end
+end
 ```
 
 ### System
