@@ -246,7 +246,7 @@ local submit = tools.adhoc({
 end)
 
 tools.offer(submit)
-models.loop(models.get("strong", { max_tokens = 24576 }))
+models.loop(models.get("strong", { max_tokens = 32768 }))
 if not var.comparison then error("submit_comparison produced no comparison") end
 store.write("comparison.json", json.encode(var.comparison))
 log("comparison done: defect_found=" .. tostring(var.comparison.defect_found) .. ", severity=" .. var.comparison.severity)
@@ -254,7 +254,7 @@ log("comparison done: defect_found=" .. tostring(var.comparison.defect_found) ..
 
 ### System
 
-You compare blind caller predictions against the real implementation and callers. Distinguish real caller harm from cosmetic preferences. Keep analysis tight and evidence-grounded.
+You compare blind caller predictions against the real implementation and callers. Distinguish real caller harm from cosmetic preferences. Think briefly (at most 5 short bullets, never walk through the entire file line by line), then call `submit_comparison` immediately with at most 6 high-signal surprises.
 
 ## Draft Candidates
 
