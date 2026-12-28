@@ -321,7 +321,7 @@ Call `submit_draft` once.
 
 ```lua
 local allow_edit = (var.has_verifier and item.id == "minimal_fix")
-local max_out = allow_edit and 12288 or 4096
+local max_out = allow_edit and 12288 or 6144
 
 messages:system(prompt.section("System"))
 messages:user(prose)
@@ -566,12 +566,20 @@ if var.has_verifier and var.verdict.decision == "accept_fix" and (not chosen_rec
 end
 
 -- Deterministic 5-axis quality breakdown (0..5).
+-- `verified_check` requires an actual offline sandbox check to have executed.
+local any_sandbox_ran = false
+for i = 1, #var.verified_drafts do
+  local r = var.verified_drafts[i].receipt
+  if r and r.ok == true and r.gate_reason ~= "not_a_patch" and r.gate_reason ~= "no_verifier_for_language" then
+    any_sandbox_ran = true
+  end
+end
 local verified_check = false
 if var.has_verifier then
   if var.verdict.decision == "accept_fix" then
     verified_check = (chosen_receipt ~= nil and chosen_receipt.gate_passed == true)
   elseif var.verdict.decision == "accept_keep_design" then
-    verified_check = true
+    verified_check = any_sandbox_ran
   end
 end
 local rej_trim = (var.verdict.dpo_rejected or ""):gsub("^%s+", ""):gsub("%s+$", "")
