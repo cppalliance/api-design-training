@@ -1,7 +1,7 @@
 ---
 name: episode
 title: Unified API Design Training Episode Generator
-description: Generates one caller-first SFT and DPO training episode across Rust, C++, Python, and JavaScript using blind fresh readers, a KV-cached fan-out over declarative design probes, targeted edits via replace_in_file, offline Docker verification, and a grounded judge.
+description: Generates one caller-first SFT and DPO training episode across Rust, C++, Python, and JavaScript using declarative Markdown sections, a clean Lua helper library, blind fresh readers, one-tool-per-worker design probes, sandbox verification, fact recording, and a fresh prose writer.
 runvil: 0
 max_tool_iterations: 12
 uses: [mcp]
@@ -51,79 +51,105 @@ args:
 
 ## Design Probes
 
-These language-neutral probes drive the parallel fan-out in `Probe Findings`. Each numbered bullet becomes one focused worker sharing the same KV cache prefix and offering only its single `report_*` tool plus `done`. Grounded in caller-first design principles: make the common safe path shortest, prevent mistakes through the interface, give each decision one owner, make results compose across retries/restarts, and promise only what callers need.
+Each numbered bullet becomes one ad-hoc tool in `Probe Findings`. The text after the tool name becomes the tool's `description` directly, so models read the criterion where they focus most attention: inside the tool schema.
 
-1. `report_state`: Does reading, logging, checking emptiness, or iterating mutate, cache, or consume state so observing the object changes later behavior or breaks read-only or concurrent use?
-2. `report_ownership`: Does a harmless local refactor (naming a temporary, reordering a check, returning by value vs reference, passing a detached method, or mutating during iteration) break validity, lose ownership, or silently change the contract?
-3. `report_hidden_cost`: Does the caller's path trigger hidden work (repeated evaluations, extra passes, scanning past a requested limit, unbounded searches, surprise allocations, or heavy compile/bundle weight) that the surface conceals?
-4. `report_overloaded_label`: Does one name, type, flag, or option hide independent promises (single-pass vs reusable, handle-const vs element-const, borrowed vs owning, throwing vs returning an error), silent conversions, or surprising defaults?
-5. `report_failure_retry`: On failure, invalid input, timeout, or cancellation, is it unclear what already changed, what stays usable, and whether retrying is safe?
-6. `report_surface_fit`: Does the interface force callers through a fragile multi-step sequence, split one policy across places, leak internal helpers, or add abstractions that no concrete caller task needs?
+1. `report_state`: Call this when reading, logging, checking emptiness, or iterating mutates, caches, or consumes state so observing the object changes later behavior or breaks read-only or concurrent use.
+2. `report_ownership`: Call this when a harmless local refactor (naming a temporary, reordering a check, returning by value instead of reference, passing a detached method, or mutating during iteration) breaks validity, loses ownership, or silently changes the contract.
+3. `report_hidden_cost`: Call this when the caller's path triggers hidden work (repeated evaluations, extra passes, scanning past a requested limit, unbounded searches, surprise allocations, or heavy compile or bundle weight) concealed by the surface.
+4. `report_overloaded_label`: Call this when one name, type, flag, or option hides independent promises (single-pass vs reusable, handle-const vs element-const, borrowed vs owning, throwing vs returning an error), silent conversions, or surprising defaults.
+5. `report_failure_retry`: Call this when failure, invalid input, timeout, or cancellation leaves it unclear what already changed, what stays usable, and whether retrying is safe.
+6. `report_surface_fit`: Call this when the interface forces callers through a fragile multi-step sequence, splits one policy across places, leaks internal helpers, or adds abstractions no concrete caller task needs.
+
+## Shared Context
+
+Module: `{{module_label}}` ({{language}})
+
+**Task brief**
+
+{{task_brief}}
+
+**Blind reader predictions**
+
+```json
+{{predictions_json}}
+```
+
+**Real callers in this repository**
+
+```{{language}}
+{{callers_summary}}
+```
+
+**Full implementation**
+
+```{{language}}
+{{private_impl}}
+```
 
 ## Design Task
 
-Using ONLY the public surface below, write a concise, realistic external-caller brief using what is ALREADY exported (do NOT ask to add a new method, function, or overload inside the module):
+Using ONLY the public surface below, write a concise, realistic external-caller brief using what is ALREADY exported (do not ask to add a new method, function, or overload inside the module):
 
 1. One routine real-world task for an external caller.
 2. One failure, invalid-input, timeout, cancellation, lifetime, move, mutation, or retry scenario.
 3. One plausible small requirement change callers might need next.
 
-Format code cleanly: backtick every individual type, symbol, or method name (1-2 short identifiers inline), and put full signatures or multi-step call expressions in language-tagged fenced code blocks with grammatical prose.
+Format code cleanly: put backticks around individual type, symbol, or method names (one or two short identifiers inline), and put full signatures or multi-step call expressions in language-tagged fenced code blocks with connecting prose.
+
+Module: `{{var.module_label}}` ({{args.language}})
+
+```{{args.language}}
+{{args.public_surface}}
+```
+
+Call `submit_task` once.
 
 ```lua
+local lib = require("/Lib")
 var.seed_id = args.seed_id
 var.module_label = args.crate .. "/" .. args.file_path
 var.verifier_name = prompt.section("/Language Profiles/" .. args.language .. "/Verifier"):gsub("^%s+", ""):gsub("%s+$", "")
 var.test_rules = prompt.section("/Language Profiles/" .. args.language .. "/Test Rules")
 var.has_verifier = (var.verifier_name ~= "none")
 
-messages:system("You craft concrete, realistic external-caller tasks strictly from public declarations and doc comments.")
-messages:user(
-  prose .. "\n\nModule: `" .. var.module_label .. "` (" .. args.language .. ")\n\n```" .. args.language .. "\n"
-  .. args.public_surface .. "\n```\n\nCall `submit_task` once."
-)
+messages:system(prompt.section("System"))
+messages:user(prose)
 
-tools.offer(tools.adhoc({
-  name = "submit_task",
-  description = "Save the caller task brief for blind fresh readers.",
-  parameters = {
-    type = "object",
-    properties = {
-      routine_task = { type = "string" },
-      failure_scenario = { type = "string" },
-      policy_change = { type = "string" },
-      task_brief = { type = "string" },
-    },
-    required = { "routine_task", "failure_scenario", "policy_change", "task_brief" },
-    additionalProperties = false,
-  },
-  stop = true,
+lib.offer_tool("submit_task", "Save the three-part external-caller task brief for blind fresh readers.", {
+  routine_task = "One routine external-caller task using only exported APIs, with clean backticks and fenced code for full signatures or call chains.",
+  failure_scenario = "One concrete failure, invalid-input, close, cancel, lifetime, move, mutation, or retry scenario (no invented unexported calls).",
+  policy_change = "One plausible small requirement change callers might need next (never 'None').",
 }, function(a)
   var.task = a
+  var.task_brief =
+    "**Routine:** " .. a.routine_task .. "\n\n"
+    .. "**Failure:** " .. a.failure_scenario .. "\n\n"
+    .. "**Hypothetical next change:** " .. a.policy_change
   return "ok"
-end))
+end, { stop = true })
 
-require("/Lib").loop_with_retry("fast", 4096, 8192, 2)
+lib.loop_with_retry("fast", 4096, 8192, 2)
 if not var.task then error("submit_task produced no task brief") end
 log("task brief ready for " .. var.seed_id)
 ```
 
+### System
+
+You craft concrete, realistic external-caller tasks strictly from public declarations and doc comments.
+
 ## Blind Readers
 
 ```lua
-local readers = {}
-for _, raw in ipairs(prompt.section("Lenses", "list").items) do
-  local role, lens = raw:match("^`([^`]+)`:%s*(.+)$")
-  if role and lens then readers[#readers + 1] = { role = role, lens = lens } end
-end
-
+local lib = require("/Lib")
+local readers = lib.parse_items(prompt.section("Lenses", "list").items)
 local predictions = json.array()
+
 for i, r in ipairs(tasks.fanout("RunReader", readers)) do
   if r.ok and r.text and r.text ~= "" then
     local ok, decoded = pcall(json.decode, r.text)
     local entry = (ok and type(decoded) == "table") and decoded or { raw = r.text }
-    entry.lens = readers[i].lens
-    entry.reader_role = readers[i].role
+    entry.lens = readers[i].text
+    entry.reader_role = readers[i].name
     predictions[#predictions + 1] = entry
   end
 end
@@ -147,41 +173,34 @@ return execute("fresh-reader.md", {
   language = args.language,
   module_label = var.module_label,
   public_surface = args.public_surface,
-  task_brief = var.task.task_brief,
-  reader_lens = item.lens,
-  role = item.role,
+  task_brief = var.task_brief,
+  reader_lens = item.text,
+  role = item.name,
 })
 ```
 
 ## Probe Findings
 
 ```lua
--- Build one byte-for-byte identical shared context so every parallel probe reuses the same KV cache prefix.
-var.shared_context =
-  "Module: `" .. var.module_label .. "` (" .. args.language .. ")\n\n"
-  .. "**Task brief**\n\n" .. var.task.task_brief .. "\n\n"
-  .. "**Blind reader predictions**\n\n```json\n" .. var.predictions_json .. "\n```\n\n"
-  .. "**Real callers in this repository**\n\n```" .. args.language .. "\n" .. args.callers_summary .. "\n```\n\n"
-  .. "**Full implementation**\n\n```" .. args.language .. "\n" .. args.private_impl .. "\n```"
+local lib = require("/Lib")
+var.shared_context = lib.fill(prompt.section("/Shared Context"), {
+  module_label = var.module_label,
+  language = args.language,
+  task_brief = var.task_brief,
+  predictions_json = var.predictions_json,
+  callers_summary = args.callers_summary,
+  private_impl = args.private_impl,
+})
 
-local probes = {}
-for _, raw in ipairs(prompt.section("/Design Probes", "list").items) do
-  local tool_name, question = raw:match("^`([^`]+)`:%s*(.+)$")
-  if tool_name and question then
-    probes[#probes + 1] = { tool = tool_name, question = question }
-  end
-end
-
+local probes = lib.parse_items(prompt.section("/Design Probes", "list").items)
 local findings = json.array()
-local defect_found = false
 for i, r in ipairs(tasks.fanout("RunProbe", probes)) do
   if r.ok and r.text and r.text ~= "" then
     local ok, decoded = pcall(json.decode, r.text)
     if ok and type(decoded) == "table" then
       for _, f in ipairs(decoded) do
-        f.probe = probes[i].tool
+        f.probe = probes[i].name
         findings[#findings + 1] = f
-        defect_found = true
       end
     end
   end
@@ -189,70 +208,63 @@ end
 
 var.findings = findings
 var.findings_json = json.encode(findings)
-var.defect_found = defect_found
+var.defect_found = (#findings > 0)
 store.write("findings.json", var.findings_json)
 log("probes complete: " .. tostring(#findings) .. " finding(s) across " .. tostring(#probes) .. " probes")
 ```
 
 ### RunProbe
 
+Inspect the supplied module, real callers, and blind reader predictions strictly through your offered tool. Record concrete caller-visible findings only (at most 2), or call `done` immediately if nothing applies.
+
 ```lua
+local lib = require("/Lib")
 messages:system(prompt.section("System"))
 messages:user(var.shared_context)
-messages:user("Probe `" .. item.tool .. "`: " .. item.question .. "\n\nReport only concrete, caller-visible evidence grounded in the code above (quote the relevant line). Call `" .. item.tool .. "` once per distinct finding (at most 2), then call `done`. If nothing applies, call `done` immediately.")
+messages:user(prose)
 
 local found = json.array()
-local report = tools.adhoc({
-  name = item.tool,
-  description = "Record one concrete finding answering this probe, with exact source evidence and line number.",
-  parameters = {
-    type = "object",
-    properties = {
-      evidence = { type = "string", description = "Why the interface triggers this probe, naming the symbol and quoting the decisive line." },
-      line = { type = "string", description = "Approximate line number or symbol location." },
-    },
-    required = { "evidence", "line" },
-    additionalProperties = false,
+local report = lib.tool(
+  item.name,
+  item.text .. " Record one concrete caller-visible finding with exact quoted source evidence.",
+  {
+    evidence = "Why the interface triggers this issue, naming the symbol and quoting the decisive line.",
+    line = "Approximate line number or symbol location.",
   },
-}, function(a)
-  found[#found + 1] = a
-  return "recorded"
-end)
-
-local done = tools.adhoc({
-  name = "done",
-  description = "Finish this probe cleanly.",
-  parameters = { type = "object", properties = {}, additionalProperties = false },
-  stop = true,
-}, function()
+  function(a)
+    found[#found + 1] = a
+    return "recorded"
+  end
+)
+local done = lib.tool("done", "Finish this probe cleanly with zero or more recorded findings.", {}, function()
   return "ok"
-end)
+end, { stop = true })
 
 tools.offer({ report, done })
-local ok, err = pcall(require("/Lib").loop_with_retry, "strong", 4096, 8192, 1)
+local ok, err = pcall(lib.loop_with_retry, "strong", 4096, 8192, 1)
 if not ok then
-  log("probe " .. item.tool .. " failed: " .. tostring(err))
+  log("probe " .. item.name .. " failed: " .. tostring(err))
 end
 return json.encode(found)
 ```
 
 #### System
 
-You execute one focused API design probe against the supplied module, callers, and blind reader predictions. Prefer silence over speculation: call `done` immediately unless you can quote concrete evidence that hurts a caller. Think briefly (at most 3 short bullets).
+You run one focused API design probe. Prefer silence over speculation: call `done` immediately unless you can quote concrete evidence hurting a caller. Think briefly (at most 3 short bullets).
 
 ## Draft Candidates
 
 ```lua
+local lib = require("/Lib")
 local strategy_roles = {
   minimal_fix = "default",
   keep_and_document = "fast",
   over_abstract_contrast = "creative",
 }
 local strategies = {}
-for _, raw in ipairs(prompt.section("Strategies", "list").items) do
-  local id, role = raw:match("^`([^`]+)`:%s*(.+)$")
-  if id and role and (var.defect_found or id ~= "minimal_fix") then
-    strategies[#strategies + 1] = { id = id, role = role, model_role = strategy_roles[id] or "default" }
+for _, s in ipairs(lib.parse_items(prompt.section("Strategies", "list").items)) do
+  if var.defect_found or s.name ~= "minimal_fix" then
+    strategies[#strategies + 1] = { id = s.name, role = s.text, model_role = strategy_roles[s.name] or "default" }
   end
 end
 
@@ -275,40 +287,44 @@ log("drafted " .. tostring(#drafts) .. " candidates")
 
 ### Strategies
 
-- `minimal_fix`: Propose the smallest caller-first fix preventing a reported finding. When a sandbox verifier is enabled, apply targeted edits with `replace_in_file` (preserving existing indentation/whitespace) and supply a focused runtime test.
+- `minimal_fix`: Propose the smallest caller-first fix preventing a reported finding. When a sandbox verifier is enabled, apply targeted edits with `replace_in_file` (preserving existing indentation and whitespace) and supply a focused runtime test.
 - `keep_and_document`: Make the strongest honest case for keeping the existing interface unchanged (or clarifying docs alone). Show how callers stay safe today and what incidental behavior stays unpromised.
-- `over_abstract_contrast`: Propose a compact over-engineered redesign adding 2 to 4 unnecessary helper types, wrappers, or builders for hypothetical future callers. Text only: show ONLY one 15-to-30-line illustrative snippet (never paste the original file).
+- `over_abstract_contrast`: Propose a compact over-engineered redesign adding 2 to 4 unnecessary helper types, wrappers, or builders for hypothetical future callers. Text only: show one 15-to-30-line illustrative snippet (never paste the original file).
 
 ### RunDrafter
 
+**Probe findings**
+
+```json
+{{var.findings_json}}
+```
+
+**Strategy (`{{item.id}}`)**
+
+{{item.role}}
+
+**Language verification rules**
+
+{{var.test_rules}}
+
+Call `submit_draft` once.
+
 ```lua
+local lib = require("/Lib")
 local allow_edit = (var.has_verifier and item.id == "minimal_fix")
 local first_max = allow_edit and 24576 or 12288
 local retry_max = allow_edit and 24576 or 20480
 
-messages:system("You draft concise, caller-first API design candidates grounded in quoted evidence. Think briefly (at most 5 short bullets) and call the required tool right away.")
-messages:user(
-  var.shared_context
-  .. "\n\n**Probe findings**\n\n```json\n" .. var.findings_json .. "\n```\n\n"
-  .. "**Strategy (`" .. item.id .. "`):** " .. item.role .. "\n\n"
-  .. "**Language verification rules**\n\n" .. var.test_rules .. "\n\nCall `submit_draft` once."
-)
+messages:system(prompt.section("System"))
+messages:user(var.shared_context)
+messages:user(prose)
 
 local content = args.private_impl
 local edit_count = 0
 
-local replace = tools.adhoc({
-  name = "replace_in_file",
-  description = "Replace one exact unique substring in the target file.",
-  parameters = {
-    type = "object",
-    properties = {
-      old_string = { type = "string" },
-      new_string = { type = "string" },
-    },
-    required = { "old_string", "new_string" },
-    additionalProperties = false,
-  },
+local replace = lib.tool("replace_in_file", "Replace one exact unique substring in the target file.", {
+  old_string = "Exact verbatim text matching once.",
+  new_string = "Replacement text.",
 }, function(a)
   local first, last = content:find(a.old_string, 1, true)
   if not first then return nil, "old_string not found; copy verbatim text" end
@@ -318,23 +334,13 @@ local replace = tools.adhoc({
   return "replaced #" .. tostring(edit_count)
 end)
 
-local submit = tools.adhoc({
-  name = "submit_draft",
-  description = "Submit one candidate fix or keep_design argument.",
-  parameters = {
-    type = "object",
-    properties = {
-      kind = { type = "string", enum = { "fix", "keep_design" } },
-      title = { type = "string" },
-      thinking = { type = "string" },
-      response = { type = "string" },
-      test_code = { type = "string" },
-      test_name = { type = "string" },
-    },
-    required = { "kind", "title", "thinking", "response", "test_code", "test_name" },
-    additionalProperties = false,
-  },
-  stop = true,
+local submit = lib.tool("submit_draft", "Submit one candidate fix or keep_design argument.", {
+  kind = { type = "string", enum = { "fix", "keep_design" } },
+  title = "string",
+  thinking = "string",
+  response = "string",
+  test_code = "string",
+  test_name = "string",
 }, function(a)
   if allow_edit and a.kind == "fix" then
     if edit_count == 0 then return nil, "call replace_in_file before submitting kind=fix" end
@@ -344,15 +350,19 @@ local submit = tools.adhoc({
     if not allow_edit and var.has_verifier and a.kind == "fix" then a.kind = "keep_design" end
   end
   return json.encode(a)
-end)
+end, { stop = true })
 
 tools.offer(allow_edit and { replace, submit } or submit)
-local ok, res = pcall(require("/Lib").loop_with_retry, item.model_role or "default", first_max, retry_max, 2)
+local ok, res = pcall(lib.loop_with_retry, item.model_role or "default", first_max, retry_max, 2)
 if not ok then
   return json.encode({ kind = "worker_error", title = "", thinking = "", response = "", test_code = "", test_name = "", modified_content = "", error = tostring(res) })
 end
 return res
 ```
+
+#### System
+
+You draft concise, caller-first API design candidates grounded in quoted evidence. Think briefly (at most 5 short bullets) and call the required tool right away.
 
 ## Verify In Sandbox
 
@@ -362,7 +372,7 @@ local verifier = var.has_verifier and mcp:tool("adt-sandbox", var.verifier_name)
 for _, d in ipairs(drafts) do
   if not var.has_verifier then
     d.receipt = { ok = true, gate_passed = false, gate_reason = "no_verifier_for_language" }
-  elseif d.kind == "fix" and # (d.modified_content or "") > 0 and # (d.test_code or "") > 0 then
+  elseif d.kind == "fix" and #(d.modified_content or "") > 0 and #(d.test_code or "") > 0 then
     local ok, raw = pcall(tools.call, verifier, {
       seed_id = args.seed_id,
       modified_content = d.modified_content,
@@ -379,9 +389,26 @@ var.verified_drafts = drafts
 store.write("verified_drafts.json", json.encode(drafts))
 ```
 
-## Judge And Emit
+## Judge And Record Facts
+
+Module: `{{var.module_label}}` ({{args.language}}, license: {{args.license}}, commit: {{args.commit}}, verifier: {{var.verifier_name}})
+
+**Probe findings**
+
+```json
+{{var.findings_json}}
+```
+
+**Candidate drafts and verification receipts**
+
+```json
+{{var.drafts_summary_json}}
+```
+
+First call `record_fact` once for each verified, caller-relevant fact needed to explain the decision (typically 4 to 8 short facts, attaching exact verbatim quotes whenever a code line, signature, or error message matters). Then call `submit_verdict` once.
 
 ```lua
+local lib = require("/Lib")
 local summary = json.array()
 local by_id = {}
 for _, d in ipairs(var.verified_drafts) do
@@ -396,56 +423,61 @@ for _, d in ipairs(var.verified_drafts) do
     receipt = d.receipt,
   }
 end
+var.drafts_summary_json = json.encode(summary)
+var.drafts_by_id = by_id
 
+local facts = json.array()
 messages:system(prompt.section("System"))
-messages:user(
-  var.shared_context
-  .. "\n\n**Probe findings**\n\n```json\n" .. var.findings_json .. "\n```\n\n"
-  .. "**Candidate drafts and verification receipts**\n\n```json\n" .. json.encode(summary) .. "\n```\n\n"
-  .. "Module: `" .. var.module_label .. "` (" .. args.language .. ", license: " .. args.license .. ", commit: " .. args.commit .. ", verifier: " .. var.verifier_name .. ")\n\n"
-  .. "Call `submit_verdict` once."
+messages:user(var.shared_context)
+messages:user(prose)
+
+local record_fact = lib.tool(
+  "record_fact",
+  "Record one verified fact about this module, callers, or verification receipt. Include a short verbatim source quote whenever citing code, overloads, preconditions, or error strings.",
+  {
+    sentence = "One plain-English factual sentence.",
+    quote = "Exact verbatim 1-to-5-line snippet from the source or callers, or empty string.",
+  },
+  function(a)
+    facts[#facts + 1] = a
+    return "fact #" .. tostring(#facts) .. " recorded"
+  end
 )
 
-tools.offer(tools.adhoc({
-  name = "submit_verdict",
-  description = "Submit final verdict, polished SFT/DPO text, and 3 judgment axes.",
-  parameters = {
-    type = "object",
-    properties = {
-      decision = { type = "string", enum = { "accept_fix", "accept_keep_design", "drop" } },
-      chosen_strategy_id = { type = "string" },
-      rejected_strategy_id = { type = "string" },
-      judge_notes = { type = "string" },
-      rejected_reason = { type = "string" },
-      training_prompt = { type = "string" },
-      chosen_thinking = { type = "string" },
-      chosen_response = { type = "string" },
-      dpo_rejected = { type = "string" },
-      evidence_grounded = { type = "boolean" },
-      caller_first = { type = "boolean" },
-      no_over_engineering = { type = "boolean" },
-    },
-    required = {
-      "decision", "chosen_strategy_id", "rejected_strategy_id", "judge_notes",
-      "rejected_reason", "training_prompt", "chosen_thinking", "chosen_response",
-      "dpo_rejected", "evidence_grounded", "caller_first", "no_over_engineering",
-    },
-    additionalProperties = false,
+local submit = lib.tool(
+  "submit_verdict",
+  "Record the final decision, winning and rejected strategy IDs, rejection reason, training prompt, and 3 quality booleans.",
+  {
+    decision = { type = "string", enum = { "accept_fix", "accept_keep_design", "drop" } },
+    chosen_strategy_id = "string",
+    rejected_strategy_id = "string",
+    judge_notes = "string",
+    rejected_reason = "string",
+    training_prompt = "string",
+    chosen_thinking = "string",
+    evidence_grounded = { type = "boolean" },
+    caller_first = { type = "boolean" },
+    no_over_engineering = { type = "boolean" },
   },
-  stop = true,
-}, function(a)
-  var.verdict = a
-  return "ok"
-end))
+  function(a)
+    var.verdict = a
+    return "ok"
+  end,
+  { stop = true }
+)
 
-require("/Lib").loop_with_retry("default", 16384, 24576, 2)
+tools.offer({ record_fact, submit })
+lib.loop_with_retry("default", 12288, 16384, 2)
 if not var.verdict then error("submit_verdict produced no verdict") end
+
+var.facts = facts
+var.facts_json = json.encode(facts)
+var.drafts_summary = summary
+store.write("facts.json", var.facts_json)
 
 local chosen = by_id[var.verdict.chosen_strategy_id]
 local rejected = by_id[var.verdict.rejected_strategy_id]
-if rejected and type(rejected.response) == "string" and #rejected.response >= 80 then
-  var.verdict.dpo_rejected = rejected.response
-end
+var.verdict.dpo_rejected = (rejected and type(rejected.response) == "string") and rejected.response or ""
 if var.verdict.decision == "accept_fix" and chosen and #(chosen.modified_content or "") > 0 then
   var.verdict.chosen_modified_content = chosen.modified_content
 end
@@ -453,7 +485,64 @@ if var.has_verifier and var.verdict.decision == "accept_fix" and not (chosen and
   var.verdict.decision = "drop"
   var.verdict.judge_notes = "[auto-dropped: chosen fix lacked gate_passed=true] " .. (var.verdict.judge_notes or "")
 end
+var.decision_label = var.verdict.decision
+var.chosen_draft_response = (chosen and type(chosen.response) == "string") and chosen.response or ""
+var.chosen_receipt_json = json.encode((chosen and chosen.receipt) or {})
+```
 
+### System
+
+You are a principal library author judging API design review episodes. First record only verified, caller-relevant facts with `record_fact` (including verbatim quotes for load-bearing code or error strings), then submit the verdict with `submit_verdict`.
+
+- Never choose `accept_fix` when a sandbox verifier ran unless the chosen receipt has `gate_passed: true`.
+- Choose `accept_keep_design` when no concrete finding hurts callers or every fix costs more than the harm prevented; choose `drop` when evidence is weak or drafts are unreliable.
+- Record facts covering every task requirement so the fresh prose writer never drops one or guesses.
+
+## Write Card
+
+Turn the verified facts below into one smooth, clear Step 4 answer (`chosen_response`) for the training pair and human review card. Use ONLY the facts, quotes, and receipt below — never invent new source claims or unverified code.
+
+**Decision:** `{{var.decision_label}}`
+
+**Task brief**
+
+{{var.task_brief}}
+
+**Verified facts and verbatim quotes**
+
+```json
+{{var.facts_json}}
+```
+
+**Verification receipt**
+
+```json
+{{var.chosen_receipt_json}}
+```
+
+**Winning draft (for optional caller snippet reference)**
+
+{{var.chosen_draft_response}}
+
+Call `submit_card` once.
+
+```lua
+local lib = require("/Lib")
+if var.verdict.decision == "drop" then
+  var.verdict.chosen_response = ""
+else
+  messages:system(prompt.section("System"))
+  messages:user(prose)
+  lib.offer_tool("submit_card", "Submit the finished Step 4 response written strictly from the recorded facts.", {
+    chosen_response = "string",
+  }, function(a)
+    var.verdict.chosen_response = a.chosen_response
+    return "ok"
+  end, { stop = true })
+  lib.loop_with_retry("default", 12288, 16384, 2)
+end
+
+local chosen = var.drafts_by_id[var.verdict.chosen_strategy_id]
 local any_sandbox_ran = false
 for _, d in ipairs(var.verified_drafts) do
   local r = d.receipt
@@ -488,21 +577,15 @@ return json.encode({
   task = var.task,
   predictions = var.predictions,
   findings = var.findings,
-  drafts = summary,
+  facts = var.facts,
+  drafts = var.drafts_summary,
   verdict = var.verdict,
 })
 ```
 
 ### System
 
-You are a principal library author judging API design review episodes across languages. Reward caller simplicity, quoted evidence, minimal surface, and verified receipts.
-
-- Never choose `accept_fix` when a sandbox verifier ran unless the chosen receipt has `gate_passed: true`.
-- Choose `accept_keep_design` when no concrete finding hurts callers or every fix costs more than the harm prevented; choose `drop` when evidence is weak or drafts are unreliable.
-- Address every requirement named in the task brief. Quote exact 1-to-5-line excerpts from the implementation for load-bearing claims (never omit an overload that makes a call unambiguous, and never invent uncompiled boilerplate).
-- Aim for a crisp, scannable report (~450-550 words, ~60-80 lines): short summary, at most 2-3 tight verbatim proof quotes, 1 accurate caller snippet, and 1-2 lines each for what stays unchanged and open questions.
-- Backtick individual symbols in prose (1-2 short identifiers inline); put full signatures and multi-token call expressions in language-tagged fenced code blocks. Never mention internal strategy slugs or bare "Candidate 2/3".
-- Never claim "Verification confirms" when no sandbox test ran.
+You write clean, smooth API design answers strictly from the supplied recorded facts and verbatim quotes. Copy every supplied quote untouched inside a language-tagged fenced code block. Backtick individual symbols in prose (1-2 short identifiers inline); put full signatures and multi-token call expressions in fenced code blocks. Never mention internal strategy slugs or bare "Candidate 2/3". Never claim "Verification confirms" when no sandbox test ran.
 
 ## Language Profiles
 
@@ -551,6 +634,67 @@ verify_cpp_patch
 ```lua
 local M = {}
 
+--- Build an ad-hoc tool with compact property specs:
+--- string value -> { type = "string", description = val } (or { type = "string" } if val == "string")
+--- table value  -> used verbatim as JSON schema property.
+function M.tool(name, description, props, handler, opts)
+  opts = opts or {}
+  local properties = {}
+  local required = {}
+  for k, v in pairs(props or {}) do
+    if type(v) == "string" then
+      if v == "string" then
+        properties[k] = { type = "string" }
+      else
+        properties[k] = { type = "string", description = v }
+      end
+    else
+      properties[k] = v
+    end
+    required[#required + 1] = k
+  end
+  table.sort(required)
+  return tools.adhoc({
+    name = name,
+    description = description,
+    parameters = {
+      type = "object",
+      properties = properties,
+      required = required,
+      additionalProperties = false,
+    },
+    stop = opts.stop or false,
+  }, handler)
+end
+
+--- Build and immediately offer one ad-hoc tool.
+function M.offer_tool(name, description, props, handler, opts)
+  local t = M.tool(name, description, props, handler, opts)
+  tools.offer(t)
+  return t
+end
+
+--- Parse "`name`: description" items from a Markdown list section's items table.
+function M.parse_items(items)
+  local out = {}
+  for _, raw in ipairs(items) do
+    local name, text = raw:match("^`([^`]+)`:%s*(.+)$")
+    if name and text then
+      out[#out + 1] = { name = name, text = text }
+    end
+  end
+  return out
+end
+
+--- Replace {{key}} placeholders in a Markdown template section.
+function M.fill(tmpl, values)
+  return (tmpl:gsub("{{([%w_]+)}}", function(k)
+    local v = values[k]
+    return (v == nil) and "" or tostring(v)
+  end))
+end
+
+--- Run models.loop with cause-specific retries on empty_reply / malformed_response.
 function M.loop_with_retry(role, first_max, retry_max, max_retries)
   local limit = max_retries or 2
   for attempt = 0, limit do
