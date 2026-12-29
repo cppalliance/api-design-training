@@ -69,11 +69,11 @@ File: `{{args.file_path}}` (`{{args.language}}`)
 Call `select_ranges` once.
 
 ```lua
-messages:system(
+context:system(
   "Pick compact verbatim line ranges (1-based inclusive) covering one "
   .. "complete public API unit and its essential types. Do not copy code."
 )
-messages:user(prose)
+context:user(prose)
 
 tools.offer(tools.adhoc({
   name = "select_ranges",

@@ -42,8 +42,8 @@ args:
 
 ```lua
 assert(type(args.card_markdown) == "string" and #args.card_markdown > 200, "card_markdown missing or truncated")
-messages:system(prompt.section("System"))
-messages:user(
+context:system(prompt.section("System"))
+context:user(
   "You are a busy senior engineer reviewing ONE API design training card blindly (no raw logs, no repo access).\n"
   .. "Inspect the card strictly as written, try to complete its **Your verdict** form, and flag every concrete defect you can quote directly from the card.\n\n"
   .. "===== REVIEW CARD START =====\n"
@@ -120,11 +120,11 @@ for attempt = 0, 2 do
   end
   retries_used = retries_used + 1
   if code == "empty_reply" and reason == "length" then
-    messages:user("Your previous response spent the entire token budget inside internal reasoning without emitting a tool call. Stop thinking after 3 short bullets and call submit_review immediately.")
+    context:user("Your previous response spent the entire token budget inside internal reasoning without emitting a tool call. Stop thinking after 3 short bullets and call submit_review immediately.")
   elseif code == "malformed_response" then
-    messages:user("Your previous tool call was truncated before the JSON closed. Shorten every field and call submit_review once.")
+    context:user("Your previous tool call was truncated before the JSON closed. Shorten every field and call submit_review once.")
   else
-    messages:user("Your previous response returned no tool call. Call submit_review immediately.")
+    context:user("Your previous response returned no tool call. Call submit_review immediately.")
   end
 end
 

@@ -66,8 +66,8 @@ log("collected " .. tostring(#audits) .. " blind card audits for " .. args.seed_
 ```lua
 local lib = require("/Lib")
 assert(type(args.card_markdown) == "string" and #args.card_markdown > 100, "card_markdown missing or too short")
-messages:system(prompt.section("System"))
-messages:user(
+context:system(prompt.section("System"))
+context:user(
   "You are reviewing ONE training-data review card blindly. You have NO access to raw JSON logs or repository files. Inspect the card strictly as written, try to complete its Your verdict form, and flag every concrete defect you can quote directly from the card.\n\n"
   .. "Seed: `" .. args.seed_id .. "` (" .. args.language .. ")\n"
   .. "Focus lens: " .. item.lens .. "\n\n"
@@ -138,8 +138,8 @@ You audit AI-generated API design training review cards blindly. Judge strictly 
 ```lua
 var.audits_json = json.encode(var.audits)
 local lib = require("/Lib")
-messages:system(prompt.section("System"))
-messages:user(
+context:system(prompt.section("System"))
+context:user(
   "Combine the three independent blind card audits into one actionable verdict for this card and concrete, reusable prompt or renderer fixes.\n\n"
   .. "Seed: `" .. args.seed_id .. "` (" .. args.language .. ")\n\n"
   .. "===== REVIEW CARD START =====\n"
@@ -224,11 +224,11 @@ function M.loop_with_retry(role, first_max, retry_max, max_retries)
     end
     log("retrying " .. tostring(role) .. " attempt " .. tostring(attempt + 1) .. " after " .. tostring(code) .. " finish_reason=" .. tostring(reason) .. " (max_tokens " .. tostring(cap) .. " -> " .. tostring(retry_max) .. ")")
     if code == "empty_reply" and reason == "length" then
-      messages:user("Your previous response spent the entire token budget inside internal reasoning without emitting a tool call. Stop thinking after 3 short bullets and call the required tool immediately.")
+      context:user("Your previous response spent the entire token budget inside internal reasoning without emitting a tool call. Stop thinking after 3 short bullets and call the required tool immediately.")
     elseif code == "malformed_response" then
-      messages:user("Your previous tool call was truncated before the JSON closed (hit max_tokens). Shorten every string field, avoid repeating text, and call the required tool once.")
+      context:user("Your previous tool call was truncated before the JSON closed (hit max_tokens). Shorten every string field, avoid repeating text, and call the required tool once.")
     else
-      messages:user("Your previous response returned no text and no tool call. Call the required tool immediately.")
+      context:user("Your previous response returned no text and no tool call. Call the required tool immediately.")
     end
   end
 end

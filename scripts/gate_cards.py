@@ -43,11 +43,11 @@ exact lines for any flaw you spot.
 Call `submit_verdict_form` once.
 
 ```lua
-messages:system(
+context:system(
   "Act as a strict senior engineer. Follow the card directions literally. "
   .. "Quote exact lines for any factual contradiction, leak, or bad tradeoff."
 )
-messages:user(prose)
+context:user(prose)
 local out = nil
 tools.offer(tools.adhoc({
   name = "submit_verdict_form",

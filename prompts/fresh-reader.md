@@ -56,8 +56,8 @@ Lens: {{args.reader_lens}}
 Submit your completed analysis by calling `submit_prediction` once. Be concrete and honest about every place where you have to guess what happens on partial failure, cancellation, retry, ownership, invalid input, or composition with the next call.
 
 ```lua
-messages:system(prompt.section("System"))
-messages:user(prose)
+context:system(prompt.section("System"))
+context:user(prose)
 
 local submit = tools.adhoc({
   name = "submit_prediction",
@@ -111,11 +111,11 @@ for attempt = 0, max_retries do
   end
   log("retrying blind reader " .. tostring(role) .. " attempt " .. tostring(attempt + 1) .. " after " .. tostring(code) .. " finish_reason=" .. tostring(reason) .. " (max_tokens " .. tostring(cap) .. " -> " .. tostring(retry_max) .. ")")
   if code == "empty_reply" and reason == "length" then
-    messages:user("Your previous response spent the entire token budget inside internal reasoning without emitting a tool call. Stop thinking after 3 short bullets and call submit_prediction immediately.")
+    context:user("Your previous response spent the entire token budget inside internal reasoning without emitting a tool call. Stop thinking after 3 short bullets and call submit_prediction immediately.")
   elseif code == "malformed_response" then
-    messages:user("Your previous tool call was truncated before the JSON closed (hit max_tokens). Shorten every string field, avoid repeating text, and call submit_prediction once.")
+    context:user("Your previous tool call was truncated before the JSON closed (hit max_tokens). Shorten every string field, avoid repeating text, and call submit_prediction once.")
   else
-    messages:user("Your previous response returned no text and no tool call. Call submit_prediction immediately.")
+    context:user("Your previous response returned no text and no tool call. Call submit_prediction immediately.")
   end
 end
 ```

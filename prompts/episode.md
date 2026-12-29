@@ -369,8 +369,8 @@ var.review_impl = (#(args.focused_code or "") > 0)
   and args.focused_code
   or args.private_impl
 
-messages:system(prompt.section("/System Prompts/Design Task"))
-messages:user(
+context:system(prompt.section("/System Prompts/Design Task"))
+context:user(
   prose .. "\n\n```" .. args.language .. "\n" .. var.review_surface .. "\n```"
 )
 
@@ -486,9 +486,9 @@ Call `submit_check` once.
 
 ```lua
 local lib = require("/Lib")
-messages:system(prompt.section("/System Prompts/Design Probe"))
-messages:user(var.shared_context)
-messages:user(prose)
+context:system(prompt.section("/System Prompts/Design Probe"))
+context:user(var.shared_context)
+context:user(prose)
 
 local out = nil
 lib.offer_tool(
@@ -532,8 +532,8 @@ and verbatim quote. Call `keep_finding` once per distinct item, then `done`.
 local lib = require("/Lib")
 if #var.raw_findings > 1 then
   local deduped = json.array()
-  messages:system(prompt.section("/System Prompts/Dedupe"))
-  messages:user(prose)
+  context:system(prompt.section("/System Prompts/Dedupe"))
+  context:user(prose)
 
   local keep = lib.tool(
     "keep_finding",
@@ -635,9 +635,9 @@ local allow_edit = (var.has_verifier and item.id == "minimal_fix")
 local first_max = allow_edit and 24576 or 12288
 local retry_max = allow_edit and 24576 or 20480
 
-messages:system(prompt.section("/System Prompts/Draft"))
-messages:user(var.shared_context)
-messages:user(prose)
+context:system(prompt.section("/System Prompts/Draft"))
+context:user(var.shared_context)
+context:user(prose)
 
 local content = args.private_impl
 local edits = 0
@@ -769,9 +769,9 @@ var.drafts_summary_json = json.encode(summary)
 var.drafts_by_id = by_id
 
 local facts = json.array()
-messages:system(prompt.section("/System Prompts/Judge"))
-messages:user(var.shared_context)
-messages:user(prose)
+context:system(prompt.section("/System Prompts/Judge"))
+context:user(var.shared_context)
+context:user(prose)
 
 local record_fact = lib.tool(
   "record_fact",
@@ -877,8 +877,8 @@ local lib = require("/Lib")
 if var.verdict.decision == "drop" then
   var.verdict.chosen_response = ""
 else
-  messages:system(prompt.section("/System Prompts/Writer"))
-  messages:user(prose)
+  context:system(prompt.section("/System Prompts/Writer"))
+  context:user(prose)
   lib.offer_tool("submit_card", "Submit the finished Step 4 answer.", {
     chosen_response = "Final answer written strictly from the recorded facts.",
   }, function(a)
@@ -1096,11 +1096,11 @@ function M.loop_with_retry(role, first_max, retry_max, max_retries, extra)
     end
     log("retrying " .. role .. " #" .. (attempt + 1) .. " (" .. code .. ")")
     if code == "empty_reply" and reason == "length" then
-      messages:user("Token limit hit in reasoning. Think briefly; call tool.")
+      context:user("Token limit hit in reasoning. Think briefly; call tool.")
     elseif code == "malformed_response" then
-      messages:user("Tool call truncated. Shorten fields; call tool once.")
+      context:user("Tool call truncated. Shorten fields; call tool once.")
     else
-      messages:user("No tool call returned. Call the required tool now.")
+      context:user("No tool call returned. Call the required tool now.")
     end
   end
 end
