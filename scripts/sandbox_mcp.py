@@ -11,12 +11,14 @@ from __future__ import annotations
 import argparse
 import contextlib
 import difflib
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from pathlib import Path
@@ -55,6 +57,22 @@ def copy_repo_snapshot(src: Path, dst: Path) -> None:
         return {n for n in names if n in IGNORE_COPY_DIRS or n in IGNORE_COPY_FILES}
 
     shutil.copytree(src, dst, ignore=ignore, dirs_exist_ok=True)
+
+
+def materialize_commit(repo_dir: Path, dst: Path, commit: str = "") -> bool:
+    """Extract an exact git commit into dst without mutating repo_dir (parallel-safe)."""
+    sha = commit.strip()
+    if sha and re.fullmatch(r"[0-9a-f]{7,40}", sha) and (repo_dir / ".git").exists():
+        proc = subprocess.run(
+            ["git", "-C", str(repo_dir), "archive", "--format=tar", sha],
+            capture_output=True,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            with tarfile.open(fileobj=io.BytesIO(proc.stdout), mode="r:") as tf:
+                tf.extractall(dst, filter="data")
+            return True
+    copy_repo_snapshot(repo_dir, dst)
+    return False
 
 
 def target_volume_name(repo_name: str, crate: str) -> str:
@@ -873,12 +891,16 @@ def verify_c_patch(arguments: dict[str, object]) -> dict[str, object]:
 
     # Split combined header/source bundle if modified_content kept our marker.
     marker = re.compile(r"\n/\* ===== ([^*]+?) ===== \*/\n")
+    commit = str(seed.get("commit", ""))
     original_hdr = (repo_dir / file_path).read_text(encoding="utf-8", errors="replace")
 
     def run_variant(patched: bool) -> tuple[bool, int, str]:
+        nonlocal original_hdr
         with tempfile.TemporaryDirectory(prefix="adt-c-") as tmp:
             work = Path(tmp)
-            shutil.copytree(repo_dir, work, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
+            materialize_commit(repo_dir, work, commit)
+            if not patched and (work / file_path).is_file():
+                original_hdr = (work / file_path).read_text(encoding="utf-8", errors="replace")
             if patched:
                 parts = marker.split(modified_content)
                 (work / file_path).write_text(parts[0], encoding="utf-8")
@@ -890,7 +912,7 @@ def verify_c_patch(arguments: dict[str, object]) -> dict[str, object]:
             src_args = " ".join(sources)
             cmd = (
                 f"clang -std=c11 -O0 -g -fuse-ld=lld -fsanitize=address,undefined "
-                f"-I/work _adt_test.c {src_args} -lm -o /tmp/adt_c_bin && /tmp/adt_c_bin"
+                f"-I/work -I/work/include -I/work/src/lib _adt_test.c {src_args} -lm -o /tmp/adt_c_bin && /tmp/adt_c_bin"
             )
             proc = subprocess.run(
                 [
@@ -952,12 +974,16 @@ def verify_go_patch(arguments: dict[str, object]) -> dict[str, object]:
     file_path = str(seed.get("file_path", ""))
     if not repo_dir.is_dir() or not file_path:
         return {"ok": False, "gate_passed": False, "gate_reason": "missing_cached_go_repo"}
+    commit = str(seed.get("commit", ""))
     original_src = (repo_dir / file_path).read_text(encoding="utf-8", errors="replace")
 
     def run_variant(patched: bool, run_all: bool = False) -> tuple[int, str]:
+        nonlocal original_src
         with tempfile.TemporaryDirectory(prefix="adt-go-") as tmp:
             work = Path(tmp)
-            shutil.copytree(repo_dir, work, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
+            materialize_commit(repo_dir, work, commit)
+            if not patched and not run_all and (work / file_path).is_file():
+                original_src = (work / file_path).read_text(encoding="utf-8", errors="replace")
             if patched:
                 (work / file_path).write_text(modified_content, encoding="utf-8")
             (work / "adt_verify_test.go").write_text(test_code, encoding="utf-8")

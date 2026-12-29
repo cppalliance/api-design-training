@@ -380,10 +380,8 @@ lib.offer_tool("submit_task", "Save the three-part caller brief.", {
   policy_change = "One small requirement change callers might need next.",
 }, function(a)
   for _, fld in ipairs({ "routine_task", "failure_scenario", "policy_change" }) do
-    local s = (a[fld] or ""):gsub("```.-```", "")
-    if s:match("[%w_%.]+%([^%)`\n]*,[^%)`\n]*,[^%)`\n]*%)") then
-      return nil, fld .. " puts a multi-argument signature inline; move it into a language-tagged fenced code block with connecting prose"
-    end
+    local msg = lib.lint_prose(a[fld] or "")
+    if msg then return nil, fld .. ": " .. msg end
   end
   var.task = a
   var.task_brief =
@@ -806,6 +804,8 @@ local submit = lib.tool(
     no_over_engineering = { type = "boolean" },
   },
   function(a)
+    local msg = lib.lint_prose(a.rejected_reason or "")
+    if msg then return nil, "rejected_reason: " .. msg end
     var.verdict = a
     return "ok"
   end,
@@ -882,10 +882,8 @@ else
   lib.offer_tool("submit_card", "Submit the finished Step 4 answer.", {
     chosen_response = "Final answer written strictly from the recorded facts.",
   }, function(a)
-    local stripped = (a.chosen_response or ""):gsub("```.-```", "")
-    if stripped:match("[%w_%.]+%([^%)`\n]*,[^%)`\n]*,[^%)`\n]*%)") then
-      return nil, "Move full multi-argument signatures out of prose into a language-tagged fenced code block with connecting prose."
-    end
+    local msg = lib.lint_prose(a.chosen_response or "")
+    if msg then return nil, msg end
     var.verdict.chosen_response = a.chosen_response
     return "ok"
   end, { stop = true })
@@ -1049,6 +1047,29 @@ function M.score(verdict, drafts, by_id, has_verifier)
   end
   verdict.quality_breakdown = bd
   verdict.quality_score = total
+end
+
+--- Check prose outside fenced blocks for formatting rules and slug leaks.
+function M.lint_prose(text)
+  local body = (text or ""):gsub("```.-```", ""):gsub("%[[^%]]*%]%([^%)]*%)", "")
+  if body:match("[%w_%.]+%([^%)`\n]*,[^%)`\n]*,[^%)`\n]*%)") then
+    return "move multi-arg signatures into a language-tagged fenced code block"
+  end
+  for _, slug in ipairs({
+    "minimal_fix", "keep_and_document", "over_abstract_contrast",
+    "gate_passed", "gate_reason", "original_test_already_passed",
+    "original_compile_error_only", "patched_compile_or_test_failed",
+  }) do
+    if body:find(slug, 1, true) then
+      return "remove internal slug `" .. slug .. "` from prose"
+    end
+  end
+  local unstyled = body:gsub("`[^`]*`", "")
+  if unstyled:match("[%w_]+%.[%w_]+%([^%)\n]*%)")
+     or unstyled:match("[%a_][%w_]*%(%)") then
+    return "put backticks around every method/function call in prose"
+  end
+  return nil
 end
 
 --- Replace {{key}} placeholders in a Markdown template section.
