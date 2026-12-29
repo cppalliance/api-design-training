@@ -37,6 +37,7 @@ Note: `prompts/runvil.toml` also binds `strong` to `deepseek/deepseek-flash` sol
 - `scripts/sandbox_mcp.py` - Zero-dependency stdio MCP server exposing offline Docker verifiers for all six languages (`verify_rust_patch`, `verify_cpp_patch`, `verify_c_patch`, `verify_go_patch`, `verify_python_patch`, `verify_js_patch`)
 - `scripts/run_pilot.py` - Resumable batch runner with SQLite journaling, leak-free `sft.jsonl`/`dpo.jsonl` export, review cards, `--min-quality`, and `--gate-summary` filtering
 - `scripts/gate_cards.py` - 3-trial blind card-following majority gate (`PASS` vs `FLAGGED`)
+- `scripts/export_dataset.py` - Validates and bundles open-weight `PASS` rows into `dist/train_sft.jsonl`, `dist/train_dpo.jsonl`, and a dataset card
 - `scripts/score_panel.py` - Multi-model blind evaluation panel runner
 - `docker/` - Offline sandbox Dockerfiles (`rust-sandbox`, `cpp-sandbox`, `go-sandbox`, `python-sandbox`, `js-sandbox`)
 - `METHODOLOGY.md` - Episode protocol, three-tier cropping, 5-axis rubric, and calibration workflow

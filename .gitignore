@@ -2,6 +2,7 @@
 cache/
 seeds/
 out/
+dist/
 __pycache__/
 *.pyc
 *.sqlite
