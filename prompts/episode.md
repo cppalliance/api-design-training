@@ -673,6 +673,8 @@ local submit = lib.tool(
     test_name = "string",
   },
   function(a)
+    local msg = lib.lint_prose(a.response or "")
+    if msg then return nil, "response: " .. msg end
     if allow_edit and a.kind == "fix" then
       if edits == 0 then return nil, "call replace_in_file first" end
       a.modified_content = content
