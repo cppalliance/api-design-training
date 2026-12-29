@@ -1,0 +1,43 @@
+{
+  "name": "scale-corpus-v1",
+  "target_total_seeds": 7500,
+  "description": "Verified strictly permissive repositories for scaling toward a 5,000-item validated API-design dataset.",
+  "allowed_licenses": [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "Apache-2.0 OR MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Unlicense"
+  ],
+  "prefix_repos": [
+    { "id": "c-ares", "language": "c", "url": "https://github.com/c-ares/c-ares", "license": "MIT", "exts": [".c", ".h"] },
+    { "id": "cjson", "language": "c", "url": "https://github.com/DaveGamble/cJSON", "license": "MIT", "exts": [".c", ".h"] },
+    { "id": "jq", "language": "c", "url": "https://github.com/jqlang/jq", "license": "MIT", "exts": [".c", ".h"] },
+    { "id": "libuv", "language": "c", "url": "https://github.com/libuv/libuv", "license": "MIT", "exts": [".c", ".h"] },
+    { "id": "fmt", "language": "cpp", "url": "https://github.com/fmtlib/fmt", "license": "MIT", "exts": [".h", ".cc"] },
+    { "id": "nlohmann-json", "language": "cpp", "url": "https://github.com/nlohmann/json", "license": "MIT", "exts": [".hpp", ".cpp"] },
+    { "id": "spdlog", "language": "cpp", "url": "https://github.com/gabime/spdlog", "license": "MIT", "exts": [".h", ".cpp"] },
+    { "id": "catch2", "language": "cpp", "url": "https://github.com/catchorg/Catch2", "license": "BSL-1.0", "exts": [".hpp", ".cpp"] },
+    { "id": "bytes", "language": "rust", "url": "https://github.com/tokio-rs/bytes", "license": "MIT", "exts": [".rs"] },
+    { "id": "clap", "language": "rust", "url": "https://github.com/clap-rs/clap", "license": "MIT", "exts": [".rs"] },
+    { "id": "ripgrep", "language": "rust", "url": "https://github.com/BurntSushi/ripgrep", "license": "MIT", "exts": [".rs"] },
+    { "id": "rayon", "language": "rust", "url": "https://github.com/rayon-rs/rayon", "license": "MIT", "exts": [".rs"] },
+    { "id": "chi", "language": "go", "url": "https://github.com/go-chi/chi", "license": "MIT", "exts": [".go"] },
+    { "id": "gin", "language": "go", "url": "https://github.com/gin-gonic/gin", "license": "MIT", "exts": [".go"] },
+    { "id": "cobra", "language": "go", "url": "https://github.com/spf13/cobra", "license": "Apache-2.0", "exts": [".go"] },
+    { "id": "pflag", "language": "go", "url": "https://github.com/spf13/pflag", "license": "BSD-3-Clause", "exts": [".go"] },
+    { "id": "requests", "language": "python", "url": "https://github.com/psf/requests", "license": "Apache-2.0", "exts": [".py"] },
+    { "id": "urllib3", "language": "python", "url": "https://github.com/urllib3/urllib3", "license": "MIT", "exts": [".py"] },
+    { "id": "flask", "language": "python", "url": "https://github.com/pallets/flask", "license": "BSD-3-Clause", "exts": [".py"] },
+    { "id": "click", "language": "python", "url": "https://github.com/pallets/click", "license": "BSD-3-Clause", "exts": [".py"] },
+    { "id": "httpx", "language": "python", "url": "https://github.com/encode/httpx", "license": "BSD-3-Clause", "exts": [".py"] },
+    { "id": "axios", "language": "javascript", "url": "https://github.com/axios/axios", "license": "MIT", "exts": [".js"] },
+    { "id": "express", "language": "javascript", "url": "https://github.com/expressjs/express", "license": "MIT", "exts": [".js"] },
+    { "id": "dayjs", "language": "javascript", "url": "https://github.com/iamkun/dayjs", "license": "MIT", "exts": [".js"] },
+    { "id": "undici", "language": "javascript", "url": "https://github.com/nodejs/undici", "license": "MIT", "exts": [".js"] }
+  ]
+}
