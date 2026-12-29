@@ -426,8 +426,21 @@ def render_review_card(episode: dict[str, object], seed: dict[str, object]) -> s
         if receipt.get("alloc_count") is not None:
             extras.append(f"allocs={receipt['alloc_count']} ({receipt.get('alloc_bytes', '?')}B)")
         extra_str = (", " + ", ".join(extras)) if extras else ""
+        reason_map = {
+            "fail_before_pass_after_no_regression": "failed before patch, passed after with no regression",
+            "original_test_already_passed": "original test already passed",
+            "original_compile_error_only": "original failed to compile only",
+            "patched_compile_or_test_failed": "patched compile or test failed",
+            "existing_tests_failed": "existing tests failed",
+            "original_test_did_not_fail": "original test did not fail",
+            "patched_did_not_compile": "patched code did not compile",
+            "patched_test_failed": "patched test failed",
+        }
+        raw_reason = str(receipt.get("gate_reason") or "")
+        reason_label = reason_map.get(raw_reason, raw_reason.replace("_", " "))
+        status_word = "passed" if receipt.get("gate_passed") else "did not pass"
         lines += [
-            f"**Automated check on Winner:** `gate_passed={receipt.get('gate_passed')}` (`{receipt.get('gate_reason')}`, `lines_changed={receipt.get('lines_changed', '-')}`{extra_str})",
+            f"**Automated check on Winner:** {status_word} ({reason_label}; lines changed: {receipt.get('lines_changed', '-')}{extra_str})",
             "",
         ]
     elif episode.get("compiled_verified") is False:
