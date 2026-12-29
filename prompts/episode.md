@@ -387,7 +387,7 @@ lib.offer_tool("submit_task", "Save the three-part caller brief.", {
   return "ok"
 end, { stop = true })
 
-lib.loop_with_retry("strong", 4096, 8192, 2)
+lib.loop_with_retry("creative", 4096, 8192, 2)
 if not var.task then error("submit_task produced no task brief") end
 ```
 
@@ -414,7 +414,7 @@ store.write("predictions.json", var.predictions_json)
 
 ### Lenses
 
-- `creative`: Routine caller trying to finish cleanly and safely from the
+- `small`: Routine caller trying to finish cleanly and safely from the
   public surface and docs alone.
 - `fast`: Cautious systems caller checking failure, cancellation, lifetime,
   mutation, defaults, exceptions, and retry safety.
@@ -507,7 +507,7 @@ lib.offer_tool(
   { stop = true }
 )
 
-local ok, err = pcall(lib.loop_with_retry, "small", 12288, 16384, 1, { effort = "low" })
+local ok, err = pcall(lib.loop_with_retry, "creative", 8192, 12288, 1)
 if not ok then log("probe #" .. item.index .. " failed: " .. tostring(err)) end
 return out and json.encode(out) or ""
 ```
@@ -549,7 +549,7 @@ if #var.raw_findings > 1 then
   end, { stop = true })
 
   tools.offer({ keep, done })
-  local ok = pcall(lib.loop_with_retry, "small", 4096, 8192, 2, { thinking = false })
+  local ok = pcall(lib.loop_with_retry, "small", 6144, 10240, 2)
   if ok and #deduped > 0 then
     var.findings = deduped
     var.findings_json = json.encode(deduped)
@@ -567,7 +567,7 @@ local lib = require("/Lib")
 local roles = {
   minimal_fix = "default",
   keep_and_document = "fast",
-  over_abstract_contrast = "creative",
+  over_abstract_contrast = "small",
 }
 local strategies = {}
 for _, s in ipairs(lib.parse_items(prompt.section("Strategies", "list").items)) do
@@ -807,7 +807,7 @@ local submit = lib.tool(
 )
 
 tools.offer({ record_fact, submit })
-lib.loop_with_retry("small", 16384, 24576, 2, { effort = "low" })
+lib.loop_with_retry("creative", 16384, 24576, 2)
 if not var.verdict then error("submit_verdict produced no verdict") end
 
 var.facts = facts
@@ -879,7 +879,7 @@ else
     var.verdict.chosen_response = a.chosen_response
     return "ok"
   end, { stop = true })
-  lib.loop_with_retry("small", 12288, 16384, 2, { effort = "low" })
+  lib.loop_with_retry("creative", 12288, 16384, 2)
 end
 
 lib.score(var.verdict, var.verified_drafts, var.drafts_by_id, var.has_verifier)

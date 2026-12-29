@@ -68,7 +68,7 @@ tools.offer(tools.adhoc({
   out = a
   return "ok"
 end))
-local ok = pcall(models.loop, models.get("small", { effort = "low", max_tokens = 12288 }))
+local ok = pcall(models.loop, models.get("creative", { max_tokens = 12288 }))
 if not ok or not out then return "" end
 return json.encode(out)
 ```
