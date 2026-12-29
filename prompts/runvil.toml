@@ -6,6 +6,7 @@ servers = ["adt-sandbox"]
 
 [models]
 default = "runpod/deepseek-v4-flash"
+strong = "deepseek/deepseek-flash"
+small = "unsloth/unsloth/gemma-4-26B-A4B-it-GGUF"
 fast = "unsloth/unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF"
-creative = "unsloth/unsloth/gemma-4-26B-A4B-it-GGUF"
-strong = "unsloth/unsloth/Ornith-1.0-35B-GGUF"
+creative = "unsloth/unsloth/Ornith-1.5-122B-GGUF"
