@@ -416,7 +416,7 @@ def verify_python_patch(arguments: dict[str, object]) -> dict[str, object]:
 
     with tempfile.TemporaryDirectory(prefix="adt-py-sandbox-") as tmp:
         work = Path(tmp)
-        copy_repo_snapshot(repo_root, work)
+        materialize_commit(repo_root, work, str(seed.get("commit", "")))
         # Synthesize build-generated _version.py in temp copies (e.g. urllib3 hatch-vcs)
         init_file = work / pythonpath / repo_name / "__init__.py"
         ver_file = work / pythonpath / repo_name / "_version.py"
@@ -573,13 +573,23 @@ def verify_js_patch(arguments: dict[str, object]) -> dict[str, object]:
         return {"ok": False, "gate_passed": False, "gate_reason": "unsafe_file_path"}
 
     original_source = str(seed["private_impl"])
-    module_format = str(seed.get("module_format", "cjs"))
-    test_filename = "_adt_verify_test.mjs" if module_format == "esm" else "_adt_verify_test.cjs"
+    explicit_fmt = str(seed.get("module_format", "")).strip()
     lines_changed = count_lines_changed(original_source, modified_content)
 
     with tempfile.TemporaryDirectory(prefix="adt-js-sandbox-") as tmp:
         work = Path(tmp)
-        copy_repo_snapshot(repo_root, work)
+        materialize_commit(repo_root, work, str(seed.get("commit", "")))
+        module_format = explicit_fmt
+        if not module_format:
+            pkg_json = work / "package.json"
+            if pkg_json.is_file():
+                try:
+                    module_format = "esm" if json.loads(pkg_json.read_text(encoding="utf-8")).get("type") == "module" else "cjs"
+                except (json.JSONDecodeError, OSError):
+                    module_format = "cjs"
+            else:
+                module_format = "cjs"
+        test_filename = "_adt_verify_test.mjs" if module_format == "esm" else "_adt_verify_test.cjs"
         target = work / file_rel
         if not target.is_file():
             return {"ok": False, "gate_passed": False, "gate_reason": "target_file_missing_in_repo"}
