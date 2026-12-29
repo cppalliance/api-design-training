@@ -784,8 +784,8 @@ def verify_cpp_patch(arguments: dict[str, object]) -> dict[str, object]:
     if file_rel.is_absolute() or ".." in file_rel.parts:
         return {"ok": False, "gate_passed": False, "gate_reason": "unsafe_file_path"}
 
-    original_source = (repo_root / file_rel).read_text(encoding="utf-8", errors="replace")
-    lines_changed = count_lines_changed(original_source, modified_content)
+    original_source = ""
+    commit = str(seed.get("commit", ""))
 
     compile_flags = [
         "clang++", "-std=c++20", "-O0", "-fuse-ld=lld",
@@ -800,10 +800,12 @@ def verify_cpp_patch(arguments: dict[str, object]) -> dict[str, object]:
 
     with tempfile.TemporaryDirectory(prefix="adt-cpp-sandbox-") as tmp:
         work = Path(tmp)
-        copy_repo_snapshot(repo_root, work)
+        materialize_commit(repo_root, work, commit)
         target = work / file_rel
         if not target.is_file():
             return {"ok": False, "gate_passed": False, "gate_reason": "target_file_missing_in_repo"}
+        original_source = target.read_text(encoding="utf-8", errors="replace")
+        lines_changed = count_lines_changed(original_source, modified_content)
 
         (work / "_adt_test.cpp").write_text(test_code, encoding="utf-8")
         (work / "_adt_alloc_probe.cpp").write_text(ALLOC_PROBE_CPP, encoding="utf-8")
@@ -902,7 +904,11 @@ def verify_c_patch(arguments: dict[str, object]) -> dict[str, object]:
     # Split combined header/source bundle if modified_content kept our marker.
     marker = re.compile(r"\n/\* ===== ([^*]+?) ===== \*/\n")
     commit = str(seed.get("commit", ""))
-    original_hdr = (repo_dir / file_path).read_text(encoding="utf-8", errors="replace")
+    original_hdr = (
+        (repo_dir / file_path).read_text(encoding="utf-8", errors="replace")
+        if (repo_dir / file_path).is_file()
+        else ""
+    )
 
     def run_variant(patched: bool) -> tuple[bool, int, str]:
         nonlocal original_hdr
@@ -985,7 +991,13 @@ def verify_go_patch(arguments: dict[str, object]) -> dict[str, object]:
     if not repo_dir.is_dir() or not file_path:
         return {"ok": False, "gate_passed": False, "gate_reason": "missing_cached_go_repo"}
     commit = str(seed.get("commit", ""))
-    original_src = (repo_dir / file_path).read_text(encoding="utf-8", errors="replace")
+    original_src = (
+        (repo_dir / file_path).read_text(encoding="utf-8", errors="replace")
+        if (repo_dir / file_path).is_file()
+        else ""
+    )
+    pkg_rel = Path(file_path).parent
+    pkg_spec = "." if str(pkg_rel) in ("", ".") else f"./{pkg_rel.as_posix()}"
 
     def run_variant(patched: bool, run_all: bool = False) -> tuple[int, str]:
         nonlocal original_src
@@ -996,8 +1008,10 @@ def verify_go_patch(arguments: dict[str, object]) -> dict[str, object]:
                 original_src = (work / file_path).read_text(encoding="utf-8", errors="replace")
             if patched:
                 (work / file_path).write_text(modified_content, encoding="utf-8")
-            (work / "adt_verify_test.go").write_text(test_code, encoding="utf-8")
-            go_cmd = "go test -count=1 ./..." if run_all else "go test -v -count=1 -run '^TestADT' ."
+            test_dir = work / pkg_rel
+            test_dir.mkdir(parents=True, exist_ok=True)
+            (test_dir / "adt_verify_test.go").write_text(test_code, encoding="utf-8")
+            go_cmd = "go test -count=1 ./..." if run_all else f"go test -v -count=1 -run '^TestADT' {pkg_spec}"
             proc = subprocess.run(
                 [
                     "docker", "run", "--rm", "--network=none",

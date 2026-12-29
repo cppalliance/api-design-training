@@ -15,7 +15,7 @@ import subprocess
 from collections import Counter
 from pathlib import Path
 
-MAX_IMPL_BYTES = 28000
+MAX_IMPL_BYTES = 64000
 MAX_DIFF_LINES = 80
 MIN_DIFF_LINES = 2
 GOOD_MSG = re.compile(
@@ -30,8 +30,8 @@ BAD_MSG = re.compile(
     re.I,
 )
 SKIP_PATH = re.compile(
-    r"(^|/)(tests?|testing|e2e|examples?|benches|docs?|fuzz|scripts?|fixtures?)(/|$)|"
-    r"_test\.go$|\.test\.|\.spec\.|test_.*\.py$|(?:^|/)(setup|conftest|__init__|version)\.py$",
+    r"(^|/)(tests?|testing|e2e|examples?|benches|docs?|fuzz|scripts?|fixtures?|build|single_include|bundled)(/|$)|"
+    r"amalgamated|_test\.go$|\.test\.|\.spec\.|test_.*\.py$|(?:^|/)(setup|conftest|__init__|version)\.py$",
     re.I,
 )
 
@@ -44,11 +44,6 @@ def ensure_repo(repo_dir: Path, url: str, depth: int) -> None:
             check=True,
             capture_output=True,
         )
-
-
-def clip_bytes(text: str, limit: int) -> str:
-    b = text.encode("utf-8", errors="replace")
-    return text if len(b) <= limit else b[:limit].decode("utf-8", errors="ignore") + "\n/* ... truncated ... */\n"
 
 
 def focus_from_diff(diff_txt: str) -> str:
@@ -66,7 +61,14 @@ def focus_from_diff(diff_txt: str) -> str:
     return "\n".join(out).strip() + "\n"
 
 
-def mine_repo(info: dict[str, object], cache_dir: Path, out_dir: Path, per_repo: int, depth: int) -> list[dict[str, object]]:
+def mine_repo(
+    info: dict[str, object],
+    cache_dir: Path,
+    out_dir: Path,
+    per_repo: int,
+    depth: int,
+    max_impl_bytes: int = MAX_IMPL_BYTES,
+) -> list[dict[str, object]]:
     rid = str(info["id"])
     lang = str(info["language"])
     url = str(info["url"])
@@ -115,6 +117,9 @@ def mine_repo(info: dict[str, object], cache_dir: Path, out_dir: Path, per_repo:
         before_p = subprocess.run(["git", "-C", str(repo_dir), "show", f"{parent}:{target}"], capture_output=True, text=True, errors="replace")
         if before_p.returncode != 0 or not before_p.stdout.strip():
             continue
+        # Never truncate private_impl: sandbox verifiers overwrite file_path with the drafted file.
+        if len(before_p.stdout.encode("utf-8", errors="replace")) > max_impl_bytes:
+            continue
         focused = focus_from_diff(diff_txt)
         if len(focused.splitlines()) < 6:
             continue
@@ -136,7 +141,7 @@ def mine_repo(info: dict[str, object], cache_dir: Path, out_dir: Path, per_repo:
             "file_path": target,
             "language": lang,
             "public_surface": focused,
-            "private_impl": clip_bytes(before_p.stdout, MAX_IMPL_BYTES),
+            "private_impl": before_p.stdout,
             "focused_code": focused,
             "callers_summary": f"// Pre-fix parent commit {parent[:10]} in {rid} ({target})",
         }
@@ -153,6 +158,7 @@ def main() -> int:
     parser.add_argument("--out", default="seeds/scale-v1")
     parser.add_argument("--per-repo", type=int, default=200)
     parser.add_argument("--depth", type=int, default=1200)
+    parser.add_argument("--max-impl-bytes", type=int, default=MAX_IMPL_BYTES)
     args = parser.parse_args()
 
     manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
@@ -162,7 +168,7 @@ def main() -> int:
 
     all_rows: list[dict[str, object]] = []
     for repo_info in manifest["prefix_repos"]:
-        all_rows.extend(mine_repo(repo_info, cache_dir, out_dir, args.per_repo, args.depth))
+        all_rows.extend(mine_repo(repo_info, cache_dir, out_dir, args.per_repo, args.depth, args.max_impl_bytes))
 
     (out_dir / "manifest.json").write_text(
         json.dumps({"name": "scale-v1", "count": len(all_rows), "seeds": all_rows}, indent=2) + "\n",
