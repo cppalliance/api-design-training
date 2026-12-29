@@ -492,7 +492,19 @@ def render_review_card(episode: dict[str, object], seed: dict[str, object]) -> s
     return "\n".join(lines)
 
 
-def rebuild_jsonl(out_dir: Path, seeds_dir: Path, min_quality: int = 4) -> Counter[str]:
+def rebuild_jsonl(
+    out_dir: Path,
+    seeds_dir: Path,
+    min_quality: int = 4,
+    gate_summary_path: Path | None = None,
+) -> Counter[str]:
+    gate_allowed: set[str] | None = None
+    if gate_summary_path is not None and gate_summary_path.is_file():
+        gs = json.loads(gate_summary_path.read_text(encoding="utf-8"))
+        gate_allowed = {
+            sid for sid, info in (gs.get("cards") or {}).items()
+            if isinstance(info, dict) and info.get("status") == "PASS"
+        }
     raw_dir = out_dir / "raw"
     reviews_dir = out_dir / "reviews"
     reviews_dir.mkdir(parents=True, exist_ok=True)
@@ -514,6 +526,9 @@ def rebuild_jsonl(out_dir: Path, seeds_dir: Path, min_quality: int = 4) -> Count
         stats[decision] += 1
 
         if decision in ("accept_fix", "accept_keep_design"):
+            if gate_allowed is not None and seed_id not in gate_allowed:
+                stats["gate_filtered"] += 1
+                continue
             if quality < min_quality:
                 stats["below_min_quality"] += 1
                 continue
@@ -579,6 +594,7 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=0, help="Process at most N pending seeds (0 = all).")
     parser.add_argument("--jobs", type=int, default=11, help="Number of episodes to run concurrently (default: 11).")
     parser.add_argument("--min-quality", type=int, default=4, help="Minimum quality_score (0..5) required for sft.jsonl/dpo.jsonl export (default: 4).")
+    parser.add_argument("--gate-summary", default="", help="Optional gate_summary.json from gate_cards.py; export only PASS cards when provided.")
     parser.add_argument("--retries", type=int, default=1, help="Automatic retries per failed episode (default: 1).")
     parser.add_argument("--timeout", type=int, default=1200, help="Per-episode wall-clock timeout in seconds.")
     parser.add_argument("--force", action="store_true", help="Re-run seeds that already have raw output.")
@@ -698,7 +714,8 @@ def main() -> int:
             if not fut.result():
                 errors += 1
 
-    stats = rebuild_jsonl(out_dir, seeds_dir, min_quality=args.min_quality)
+    gate_path = Path(args.gate_summary).resolve() if args.gate_summary else None
+    stats = rebuild_jsonl(out_dir, seeds_dir, min_quality=args.min_quality, gate_summary_path=gate_path)
     meta_path = write_run_meta(
         out_dir=out_dir,
         repo_root=repo_root_self,

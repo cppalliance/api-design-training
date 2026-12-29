@@ -9,8 +9,8 @@ import re
 import subprocess
 from pathlib import Path
 
-MAX_IMPL_BYTES = 30000
-MAX_SURFACE_BYTES = 14000
+MAX_IMPL_BYTES = 32000
+MAX_SURFACE_BYTES = 32000
 MAX_CALLERS_BYTES = 6000
 
 
