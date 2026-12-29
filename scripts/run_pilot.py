@@ -665,6 +665,27 @@ def main() -> int:
     env = os.environ.copy()
     env["RUNVIL_MCP_CONFIG"] = str(cfg_path)
 
+    # Read declared args from prompt frontmatter so extra seed metadata (fix_commit, fix_diff, etc.)
+    # stays preserved on disk without tripping additionalProperties: false.
+    allowed_args: set[str] = set()
+    prompt_path = prompts_dir / args.prompt_name
+    if prompt_path.is_file():
+        ptext = prompt_path.read_text(encoding="utf-8")
+        if ptext.startswith("---"):
+            fm = ptext.split("---", 2)[1]
+            in_props = False
+            for ln in fm.splitlines():
+                if ln.startswith("  properties:"):
+                    in_props = True
+                    continue
+                if in_props:
+                    if ln.startswith("  ") and not ln.startswith("    ") and ln.strip():
+                        break
+                    m = re.match(r"^    ([A-Za-z_][A-Za-z0-9_]*):\s*$", ln)
+                    if m:
+                        allowed_args.add(m.group(1))
+    inputs_dir = out_dir / "_inputs"
+
     print_lock = threading.Lock()
     errors = 0
     total = len(pending)
@@ -673,6 +694,16 @@ def main() -> int:
         sid = seed_file.stem
         raw_out = raw_dir / f"{sid}.json"
         journal = journals_dir / f"{sid}.sqlite"
+        input_path = seed_file
+        if allowed_args:
+            data = json.loads(seed_file.read_text(encoding="utf-8"))
+            if any(k not in allowed_args for k in data):
+                inputs_dir.mkdir(parents=True, exist_ok=True)
+                input_path = inputs_dir / seed_file.name
+                input_path.write_text(
+                    json.dumps({k: v for k, v in data.items() if k in allowed_args}, indent=2) + "\n",
+                    encoding="utf-8",
+                )
         started = time.monotonic()
         with print_lock:
             print(f"[{idx}/{total}] Starting {sid}...", flush=True)
@@ -683,7 +714,7 @@ def main() -> int:
             str(prompts_dir),
             args.prompt_name,
             "--input-file",
-            str(seed_file),
+            str(input_path),
             "--output",
             str(raw_out),
             "--journal",
