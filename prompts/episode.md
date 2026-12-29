@@ -379,6 +379,12 @@ lib.offer_tool("submit_task", "Save the three-part caller brief.", {
   failure_scenario = "Concrete failure, close, cancel, or retry scenario.",
   policy_change = "One small requirement change callers might need next.",
 }, function(a)
+  for _, fld in ipairs({ "routine_task", "failure_scenario", "policy_change" }) do
+    local s = (a[fld] or ""):gsub("```.-```", "")
+    if s:match("[%w_%.]+%([^%)`\n]*,[^%)`\n]*,[^%)`\n]*%)") then
+      return nil, fld .. " puts a multi-argument signature inline; move it into a language-tagged fenced code block with connecting prose"
+    end
+  end
   var.task = a
   var.task_brief =
     "**Routine:** " .. a.routine_task
@@ -876,6 +882,10 @@ else
   lib.offer_tool("submit_card", "Submit the finished Step 4 answer.", {
     chosen_response = "Final answer written strictly from the recorded facts.",
   }, function(a)
+    local stripped = (a.chosen_response or ""):gsub("```.-```", "")
+    if stripped:match("[%w_%.]+%([^%)`\n]*,[^%)`\n]*,[^%)`\n]*%)") then
+      return nil, "Move full multi-argument signatures out of prose into a language-tagged fenced code block with connecting prose."
+    end
     var.verdict.chosen_response = a.chosen_response
     return "ok"
   end, { stop = true })

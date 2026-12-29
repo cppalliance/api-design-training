@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -73,6 +74,33 @@ if not ok or not out then return "" end
 return json.encode(out)
 ```
 """
+
+
+_INLINE_SIG_RE = re.compile(r"[A-Za-z_][\w.]*\([^)\n]*,[^)\n]*,[^)\n]*\)")
+_UNSTYLED_CALL_RE = re.compile(r"(?<![`\w])[A-Za-z_][\w.]*\.[A-Za-z_]\w*\([^)\n]*\)|(?<![`\w])[A-Za-z_]\w+\(\)")
+_SLUG_LEAK_RE = re.compile(
+    r"\b(minimal_fix|keep_and_document|over_abstract_contrast|"
+    r"gate_passed|gate_reason|original_test_already_passed|"
+    r"original_compile_error_only|patched_compile_or_test_failed)\b"
+)
+
+
+def lint_card_formatting(md: str) -> list[str]:
+    """Check visible card prose (before Your verdict / outside fences) against hard formatting rules."""
+    body = md.split("<details>")[0].split("## Your verdict")[0]
+    body_no_links = re.sub(r"\[[^\]]*\]\([^)]*\)", "", body)
+    body_no_fences = re.sub(r"```.*?```", "", body_no_links, flags=re.S)
+    issues: list[str] = []
+    # Check multi-arg signatures anywhere outside fenced blocks (even inside inline backticks).
+    for m in _INLINE_SIG_RE.finditer(body_no_fences):
+        issues.append(f"inline_signature: {m.group(0)[:80]}")
+    # Check unstyled calls/methods outside inline backticks too.
+    body_no_inline = re.sub(r"`[^`]*`", "", body_no_fences)
+    for m in _UNSTYLED_CALL_RE.finditer(body_no_inline):
+        issues.append(f"unstyled_code: {m.group(0)[:60]}")
+    for m in _SLUG_LEAK_RE.finditer(body_no_fences):
+        issues.append(f"slug_leak: {m.group(0)}")
+    return issues
 
 
 def resolve_runvil(explicit: str) -> str:
@@ -176,15 +204,20 @@ def main() -> int:
     for sid in sorted(by_card):
         sub = sorted(by_card[sid], key=lambda x: int(x["trial"]))
         cnt = Counter(str(x["checkbox"]) for x in sub)
-        ok = (cnt["yes_keep"] * 2 > args.trials)
+        card_file = next(p for p in card_paths if p.stem == sid)
+        lint_issues = lint_card_formatting(card_file.read_text(encoding="utf-8"))
+        ok = (cnt["yes_keep"] * 2 > args.trials) and not lint_issues
         status = "PASS" if ok else "FLAGGED"
         if ok:
             passed += 1
         else:
             flagged += 1
-        cards_summary[sid] = {"status": status, "votes": dict(cnt), "trials": sub}
-        lines.append(f"## `{sid}` - **{status}** (`{dict(cnt)}`)")
+        cards_summary[sid] = {"status": status, "votes": dict(cnt), "lint_issues": lint_issues, "trials": sub}
+        lint_tag = f" | lint={len(lint_issues)}" if lint_issues else ""
+        lines.append(f"## `{sid}` - **{status}** (`{dict(cnt)}`{lint_tag})")
         lines.append("")
+        for li in lint_issues[:6]:
+            lines.append(f"- LINT FAIL: `{li}`")
         for t in sub:
             note = " ".join(str(t["notes"]).split())
             lines.append(f"- t{t['trial']}: `{t['checkbox']}` ({t['elapsed_s']}s) - {note}")

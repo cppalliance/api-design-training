@@ -1,68 +1,77 @@
 # api-design-training
 
-Pipeline for generating compiler-verified API design training data (SFT and DPO) and reproducible benchmark episodes across C++, Rust, and Python, grounded in information-asymmetric caller testing.
+Pipeline for generating compiler-verified API design training data (SFT and DPO) and reproducible benchmark episodes across C, C++, Rust, Go, Python, and JavaScript, grounded in information-asymmetric caller testing.
 
 ## How it works
 
-The pipeline follows the 4-step caller-first review protocol in `prompts/design-rules.md`:
+All six languages run through one unified Runvil orchestrator (`prompts/episode.md`):
 
-1. **Get a fresh reader:** Show isolated readers only the public declarations and docs, never private code, callers, or tests. Each walks through finishing the task, recovering from failure, and handling one plausible requirement change.
-2. **Compare with the evidence:** Check predictions against public docs, real callers, and implementation. Classify each consequential point as `documented_guarantee`, `relied_on_undocumented`, `incidental_detail`, `active_defect`, or `open_question`.
-3. **Trace to causes:** Group related symptoms under the decision behind them and keep independent issues separate.
-4. **Weigh the smallest fix:** Draft minimal fixes (or keep the existing design / clarify docs) plus an over-abstracted contrast draft. Run every patch in an isolated Docker compiler sandbox (`--network=none`) to verify fail-before, pass-after, and no regressions. A judge model selects the winner and emits SFT and DPO records alongside a human-readable review card.
+1. **Design Task (`creative`):** Writes a realistic 3-part caller brief strictly from the public surface (no requests to add new methods inside the module).
+2. **Blind Readers (`small` and `fast`):** Two isolated readers via `prompts/fresh-reader.md` see only public declarations and docs, recording exact calls, recovery assumptions, and hesitations before looking inside.
+3. **Probe Findings (`creative`):** Fans out 11 neutral single-clause checks from the API design rulebook plus 1 language-specific probe over the focused code, sharing one identical `submit_check` toolset for high KV cache reuse. Only `yes` answers move forward.
+4. **Dedupe Findings (`small`):** Merges overlapping `yes` answers while preserving every distinct fact and verbatim quote.
+5. **Draft Candidates (`default`, `fast`, `small`):** Drafts `minimal_fix` (editing the untouched full file via `replace_in_file` when findings exist), `keep_and_document`, and a plausible `over_abstract_contrast`.
+6. **Verify In Sandbox (`adt-sandbox` MCP):** Runs every fix patch offline in Docker (`--network=none`) to verify fail-before, pass-after, and regressions across all six languages.
+7. **Judge And Record Facts (`creative`):** Reads the code, callers, findings, and clean receipts, records 4-6 decisive facts with verbatim quotes via `record_fact`, and chooses `accept_fix`, `accept_keep_design`, or `drop`.
+8. **Write Card (`creative`):** Starts fresh with only the saved facts and quotes, writing clean prose with no raw JSON or internal slugs.
+9. **Card Gate (`scripts/gate_cards.py`):** Runs 3 blind card-following checks per rendered card and keeps only majority `yes_keep` pairs via `--gate-summary`.
 
 ## Models and provenance
 
-All generation uses permissively licensed open-weight models and permissive repositories (MIT, Apache-2.0, BSD, BSL-1.0), with source repo URL, commit SHA, and license recorded on every seed row:
+Published dataset runs use permissively licensed open-weight models and permissive repositories (`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `BSL-1.0`, `ISC`, `Unlicense`), with repo URL, commit SHA, and license recorded on every seed:
 
-- `default` (blind readers, task extraction, candidate drafting): `unsloth/unsloth/gemma-4-26B-A4B-it-GGUF` (Apache-2.0)
-- `strong` (final judge and trace polish): `unsloth/unsloth/Ornith-1.5-122B-GGUF` (MIT)
+- `creative`: `unsloth/unsloth/Ornith-1.5-122B-GGUF` (MIT, local GPUs 2+3) - `Design Task`, `Design Probes`, `Judge And Record Facts`, `Write Card`, and `gate_cards.py`
+- `small`: `unsloth/unsloth/gemma-4-26B-A4B-it-GGUF` (Apache-2.0, local GPU 1) - `Blind Readers` slot 1, `Dedupe Findings`, and `over_abstract_contrast`
+- `fast`: `unsloth/unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF` (OpenMDW-1.1, local GPU 0) - `Blind Readers` slot 2 and `keep_and_document`
+- `default`: `runpod/deepseek-v4-flash` (self-hosted RunPod) - `minimal_fix` drafting via `replace_in_file`
 
-Both models stay resident in VRAM simultaneously, so each `prompts/episode.md` run handles drafting and judging in one pass.
+Note: `prompts/runvil.toml` also binds `strong` to `deepseek/deepseek-flash` solely for fast local prompt experiments; published dataset runs do not call it.
 
 ## Layout
 
-- `prompts/` - Runvil workspace (`runvil.toml`, `design-rules.md`, `fresh-reader.md`, `episode.md`)
-- `scripts/extract_seeds.py` - Extracts module seeds from a local Rust repository (public surface, private impl, real call sites, license and commit metadata)
-- `scripts/sandbox_mcp.py` - Zero-dependency stdio MCP server exposing `verify_rust_patch` backed by Docker (`--network=none`)
-- `scripts/run_pilot.py` - Resumable batch runner that generates `RUNVIL_MCP_CONFIG`, executes `runvil` with SQLite journaling, exports `sft.jsonl` and `dpo.jsonl`, and writes Markdown review cards for human grading
-- `docker/rust-sandbox/Dockerfile` - Offline Rust sandbox container image
-- `METHODOLOGY.md` - Full episode protocol, provenance rules, and 5-axis quality rubric
+- `prompts/` - Runvil workspace (`runvil.toml`, `design-rules.md`, `fresh-reader.md`, `audit-card.md`, `episode.md`)
+- `manifests/` - Pinned 40-char SHA manifests (`corpus-sources.json`, `c-pilot-01.json`, `cpp-pilot-01.json`, `go-pilot-01.json`, `python-pilot-01.json`, `js-pilot-01.json`)
+- `scripts/extract_*.py` - Seed extractors for Rust, C++, C, Go, Python, JavaScript, linter fixtures (`extract_linter_fixtures.py`), and pre-fix bug commits (`extract_prefix_commits.py`)
+- `scripts/build_corpus_240.py` - Builds a balanced 240-seed corpus (20 good + 20 bad per language) into gitignored `seeds/corpus-240/`
+- `scripts/focus_seeds.py` - Builds three-tier nested crops (`full`, `mid`, `small`, plus `meta.json`) once at collection time into gitignored `seeds/corpus-240-tiered/`
+- `scripts/sandbox_mcp.py` - Zero-dependency stdio MCP server exposing offline Docker verifiers for all six languages (`verify_rust_patch`, `verify_cpp_patch`, `verify_c_patch`, `verify_go_patch`, `verify_python_patch`, `verify_js_patch`)
+- `scripts/run_pilot.py` - Resumable batch runner with SQLite journaling, leak-free `sft.jsonl`/`dpo.jsonl` export, review cards, `--min-quality`, and `--gate-summary` filtering
+- `scripts/gate_cards.py` - 3-trial blind card-following majority gate (`PASS` vs `FLAGGED`)
+- `scripts/score_panel.py` - Multi-model blind evaluation panel runner
+- `docker/` - Offline sandbox Dockerfiles (`rust-sandbox`, `cpp-sandbox`, `go-sandbox`, `python-sandbox`, `js-sandbox`)
+- `METHODOLOGY.md` - Episode protocol, three-tier cropping, 5-axis rubric, and calibration workflow
 
-## Milestone 1: 10-module Rust pilot
+## Quickstart
 
-Build the offline Rust sandbox image once and pre-fetch Cargo dependencies for the pilot crates into the Docker cache volume:
+Build the offline Docker images once:
 
 ```sh
 docker build -t adt-rust-sandbox:latest docker/rust-sandbox
-python scripts/sandbox_mcp.py --repo ../runvil-core --warm-crate runvil-vfs --warm-crate runvil-types --warm-crate runvil-markdown
-```
-
-Extract 10 module seeds from a local Rust repository (for example, a sibling checkout of `runvil-core`):
-
-```sh
-python scripts/extract_seeds.py --repo ../runvil-core --crates runvil-vfs,runvil-types,runvil-markdown --out seeds/pilot-rust --count 10
+docker build -t adt-cpp-sandbox:latest docker/cpp-sandbox
+docker build -t adt-go-sandbox:latest docker/go-sandbox
+docker build -t adt-python-sandbox:latest docker/python-sandbox
+docker build -t adt-js-sandbox:latest docker/js-sandbox
 ```
 
 Validate the Runvil workspace offline:
 
 ```sh
-runvil --workspace prompts episode.md --check
+runvil run --check --workspace prompts episode.md
 ```
 
-Run a 1-module smoke test first, then scale to all 10 seeds:
+Run a batch, gate the cards, and rebuild filtered JSONL exports:
 
 ```sh
-python scripts/run_pilot.py --seeds seeds/pilot-rust --out out/pilot-01 --limit 1
-python scripts/run_pilot.py --seeds seeds/pilot-rust --out out/pilot-01
+python scripts/run_pilot.py --seeds seeds/pilot-cpp --out out/cpp-run --jobs 2
+python scripts/gate_cards.py --cards out/cpp-run/reviews --out out/cpp-run-gate --trials 3 --jobs 4
+python scripts/run_pilot.py --seeds seeds/pilot-cpp --out out/cpp-run --gate-summary out/cpp-run-gate/gate_summary.json --limit 0
 ```
-
-If `runvil` is not on `PATH`, pass `--runvil /path/to/runvil`.
 
 ## Outputs
 
-- `out/pilot-01/sft.jsonl` - Verified SFT records (`prompt`, `thinking`, `response`, metadata)
-- `out/pilot-01/dpo.jsonl` - Verified DPO preference pairs (`prompt`, `chosen`, `rejected`, `rejected_reason`, metadata)
-- `out/pilot-01/raw/<seed_id>.json` - Full structured episode output including blind-caller predictions, drafts, and compiler receipts
-- `out/pilot-01/reviews/<seed_id>.md` - Side-by-side human review card with pass/reject checkboxes
-- `out/pilot-01/journals/<seed_id>.sqlite` - Recorded Runvil journal for inspection and replay
+- `out/<run>/sft.jsonl` - Leak-free SFT rows (`prompt` with real task + focused code, clean `thinking` trace, `response`, `metadata`)
+- `out/<run>/dpo.jsonl` - Preference pairs (`prompt`, `chosen`, `rejected`, `rejected_reason`, `metadata`)
+- `out/<run>/raw/<seed_id>.json` - Full structured episode output including blind predictions, findings, facts, drafts, and compiler receipts
+- `out/<run>/reviews/<seed_id>.md` - 1-minute human review card with collapsed `<details>` SFT thinking trace and pass/reject checkboxes
+- `out/<run>/journals/<seed_id>.sqlite` - Recorded Runvil journal for inspection and replay
+- `out/<run>/run_meta.json` - Run provenance (UTC timestamp, repo commit, model bindings, Docker images, decision counts)
